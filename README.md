@@ -77,7 +77,7 @@ npm run lint     # Ejecuta ESLint
 
 ## 👨‍💻 Autor
 
-**Proyecto de Título**
+**Pedro Beltrán Carrasco**
 
 ---
 
