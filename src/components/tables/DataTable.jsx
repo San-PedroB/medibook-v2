@@ -36,14 +36,15 @@ export default function DataTable({ data, columns, pageSize = 10 }) {
     return (
         <div className="space-y-4">
             {/* Search */}
-            <div className="relative">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
+            <div className="relative w-full md:w-80 md:ml-auto">
+                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
                 <input
                     type="text"
                     value={globalFilter ?? ''}
                     onChange={(e) => setGlobalFilter(e.target.value)}
                     placeholder="Buscar..."
-                    className="form-input pl-10"
+                    className="form-input text-sm"
+                    style={{ paddingLeft: '2.5rem' }}
                 />
             </div>
 

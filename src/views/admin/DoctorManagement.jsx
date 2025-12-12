@@ -1,23 +1,30 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import PageHeader from '../../components/layout/PageHeader';
+import PageContainer from '../../components/layout/PageContainer';
 import DataTable from '../../components/tables/DataTable';
 import TableActions from '../../components/tables/TableActions';
 import PrimaryButton from '../../components/buttons/PrimaryButton';
 import FormModal from '../../components/modals/FormModal';
 import ConfirmModal from '../../components/modals/ConfirmModal';
-import Input from '../../components/forms/Input';
-import RutInput from '../../components/forms/RutInput';
-import PhoneInput from '../../components/forms/PhoneInput';
-import SearchInput from '../../components/forms/SearchInput';
-import FormGroup from '../../components/forms/FormGroup';
+import DoctorDetailsModal from '../../components/doctor/DoctorDetailsModal';
+import DoctorForm from '../../components/doctor/DoctorForm';
+import RutDisplay from '../../components/data-display/RutDisplay';
+import PhoneNumber from '../../components/data-display/PhoneNumber';
 import { showToast } from '../../components/feedback/Toast';
-import { isValidRut } from '../../utils/rutUtils';
+import { isValidRut, cleanRut } from '../../utils/rutUtils';
 import { comunasRM } from '../../utils/comunasRM';
+import { useDoctors } from '../../hooks/useDoctors';
+import { useSpecialties } from '../../hooks/useSpecialties';
 
 export default function DoctorManagement() {
+    // ✅ Conectar con Firebase
+    const { doctors, loading, createDoctor, updateDoctor, deleteDoctor } = useDoctors();
+    const { specialties: availableSpecialties } = useSpecialties();
+
     const [showCreateModal, setShowCreateModal] = useState(false);
-    const [showEditModal, setShowEditModal] = useState(false);
+    const [showDetailsModal, setShowDetailsModal] = useState(false);
+    const [isEditMode, setIsEditMode] = useState(false);
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [selectedDoctor, setSelectedDoctor] = useState(null);
     const [formData, setFormData] = useState({
@@ -37,36 +44,26 @@ export default function DoctorManagement() {
     });
     const [errors, setErrors] = useState({});
 
-    // Datos de ejemplo - en producción vendrían de Firebase
-    const doctors = [
-        { id: 1, name: 'María González', rut: '12.345.678-9', phone: '+56 9 8888 7777', email: 'maria.g@hospital.cl', specialties: 'Cardiología' },
-        { id: 2, name: 'Carlos Rojas', rut: '98.765.432-1', phone: '+56 9 7777 6666', email: 'carlos.r@hospital.cl', specialties: 'Pediatría' },
-        { id: 3, name: 'Laura Martínez', rut: '11.222.333-4', phone: '+56 9 6666 5555', email: 'laura.m@hospital.cl', specialties: 'Traumatología' },
-        { id: 4, name: 'Pedro Sánchez', rut: '55.666.777-8', phone: '+56 9 5555 4444', email: 'pedro.s@hospital.cl', specialties: 'Dermatología' },
-        { id: 5, name: 'Ana Fernández', rut: '22.333.444-5', phone: '+56 9 4444 3333', email: 'ana.f@hospital.cl', specialties: 'Oftalmología / Neurología' },
-    ];
 
-    const availableSpecialties = [
-        { id: 1, name: 'Cardiología' },
-        { id: 2, name: 'Pediatría' },
-        { id: 3, name: 'Traumatología' },
-        { id: 4, name: 'Dermatología' },
-        { id: 5, name: 'Oftalmología' },
-        { id: 6, name: 'Neurología' },
-    ];
 
     const columns = [
         {
-            accessorKey: 'name',
+            accessorKey: 'firstName',
             header: 'Nombre',
+            cell: ({ row }) => {
+                const { firstName, lastNameP, lastNameM } = row.original;
+                return `${firstName} ${lastNameP} ${lastNameM}`;
+            },
         },
         {
             accessorKey: 'rut',
             header: 'RUT',
+            cell: ({ row }) => <RutDisplay value={row.original.rut} />,
         },
         {
             accessorKey: 'phone',
             header: 'Teléfono',
+            cell: ({ row }) => <PhoneNumber value={row.original.phone} />,
         },
         {
             accessorKey: 'email',
@@ -75,6 +72,10 @@ export default function DoctorManagement() {
         {
             accessorKey: 'specialties',
             header: 'Especialidades',
+            cell: ({ row }) => {
+                const specialties = row.original.specialties || [];
+                return specialties.map(s => s.name).join(' / ') || '-';
+            },
         },
         {
             id: 'actions',
@@ -90,29 +91,59 @@ export default function DoctorManagement() {
     ];
 
     const handleView = (doctor) => {
-        showToast.success(`Ver detalles de Dr. ${doctor.name}`);
+        setSelectedDoctor(doctor);
+        loadDoctorDataToForm(doctor);
+        setIsEditMode(false);
+        setShowDetailsModal(true);
     };
 
     const handleEdit = (doctor) => {
         setSelectedDoctor(doctor);
+        loadDoctorDataToForm(doctor);
+        setIsEditMode(true);
+        setShowDetailsModal(true);
+    };
+
+    const toggleEditMode = () => {
+        if (isEditMode) {
+            loadDoctorDataToForm(selectedDoctor);
+            setErrors({});
+        }
+        setIsEditMode(!isEditMode);
+    };
+
+    const loadDoctorDataToForm = (doctor) => {
+        // Find comuna object either by ID or name (for backward compatibility)
+        const findComuna = (comuna) => {
+            if (!comuna) return null;
+            if (typeof comuna === 'object' && comuna.id) return comunasRM.find(c => c.id === comuna.id) || null;
+
+            if (typeof comuna === 'string') {
+                // Try ID first
+                let found = comunasRM.find(c => c.id === comuna);
+                if (found) return found;
+                // Try name
+                found = comunasRM.find(c => c.name === comuna);
+                if (found) return found;
+            }
+            return null;
+        };
+
         setFormData({
-            firstName: doctor.name.split(' ')[0],
-            lastNameP: doctor.name.split(' ')[1] || '',
-            lastNameM: doctor.name.split(' ')[2] || '',
-            rut: doctor.rut,
-            phone: doctor.phone,
-            email: doctor.email,
-            specialties: doctor.specialties.split(' / ').map(s =>
-                availableSpecialties.find(spec => spec.name === s.trim())
-            ).filter(Boolean),
+            firstName: doctor.firstName || '',
+            lastNameP: doctor.lastNameP || '',
+            lastNameM: doctor.lastNameM || '',
+            rut: doctor.rut ? cleanRut(doctor.rut) : '',
+            phone: doctor.phone || '',
+            email: doctor.email || '',
+            specialties: doctor.specialties || [],
             address: {
-                street: '',
-                number: '',
-                apartment: '',
-                comuna: null,
+                street: doctor.address?.street || '',
+                number: doctor.address?.number || '',
+                apartment: doctor.address?.apartment || '',
+                comuna: findComuna(doctor.address?.comuna),
             },
         });
-        setShowEditModal(true);
     };
 
     const handleDeleteClick = (doctor) => {
@@ -120,10 +151,14 @@ export default function DoctorManagement() {
         setShowDeleteModal(true);
     };
 
-    const handleDelete = () => {
-        showToast.success(`Dr. ${selectedDoctor.name} eliminado`);
-        setShowDeleteModal(false);
-        setSelectedDoctor(null);
+    const handleDelete = async () => {
+        try {
+            await deleteDoctor(selectedDoctor.id);
+            setShowDeleteModal(false);
+            setSelectedDoctor(null);
+        } catch (error) {
+            // Error already shown by hook
+        }
     };
 
     const validateForm = () => {
@@ -141,7 +176,9 @@ export default function DoctorManagement() {
             newErrors.lastNameM = 'El apellido materno es obligatorio';
         }
 
-        if (!formData.rut || !isValidRut(formData.rut)) {
+        if (!formData.rut.trim()) {
+            newErrors.rut = 'El RUT es obligatorio';
+        } else if (!isValidRut(formData.rut)) {
             newErrors.rut = 'RUT inválido';
         }
 
@@ -173,26 +210,72 @@ export default function DoctorManagement() {
         return Object.keys(newErrors).length === 0;
     };
 
-    const handleCreateSubmit = () => {
+    const handleCreateSubmit = async () => {
         if (!validateForm()) {
             showToast.error('Por favor corrige los errores del formulario');
             return;
         }
 
-        showToast.success('Médico creado exitosamente');
-        setShowCreateModal(false);
-        resetForm();
+        try {
+            // Guardar solo ID de comuna
+            const doctorData = {
+                firstName: formData.firstName,
+                lastNameP: formData.lastNameP,
+                lastNameM: formData.lastNameM,
+                rut: cleanRut(formData.rut),
+                phone: formData.phone,
+                email: formData.email,
+                specialties: formData.specialties,
+                address: {
+                    ...formData.address,
+                    comuna: formData.address.comuna?.id || formData.address.comuna
+                }
+            };
+
+            await createDoctor(doctorData);
+
+            setShowCreateModal(false);
+            resetForm();
+        } catch (error) {
+            // Error already shown by hook
+        }
     };
 
-    const handleEditSubmit = () => {
+    const handleEditSubmit = async () => {
         if (!validateForm()) {
             showToast.error('Por favor corrige los errores del formulario');
             return;
         }
 
-        showToast.success(`Dr. ${selectedDoctor.name} actualizado`);
-        setShowEditModal(false);
-        resetForm();
+        try {
+            // Guardar solo ID de comuna
+            const doctorData = {
+                firstName: formData.firstName,
+                lastNameP: formData.lastNameP,
+                lastNameM: formData.lastNameM,
+                rut: cleanRut(formData.rut),
+                phone: formData.phone,
+                email: formData.email,
+                specialties: formData.specialties,
+                address: {
+                    ...formData.address,
+                    comuna: formData.address.comuna?.id || formData.address.comuna
+                },
+                companyId: selectedDoctor.companyId
+            };
+
+            await updateDoctor(selectedDoctor.id, doctorData);
+
+            setSelectedDoctor({
+                ...selectedDoctor,
+                ...doctorData
+            });
+
+            setIsEditMode(false);
+            setErrors({});
+        } catch (error) {
+            // Error already shown by hook
+        }
     };
 
     const resetForm = () => {
@@ -215,143 +298,43 @@ export default function DoctorManagement() {
         setSelectedDoctor(null);
     };
 
-    // ✅ FIXED: Renderizar el formulario directamente
-    const renderDoctorForm = () => (
-        <FormGroup>
-            {/* Información Personal */}
-            <Input
-                label="Nombre"
-                value={formData.firstName}
-                onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
-                placeholder="Ingrese el nombre"
-                error={errors.firstName}
-                required
-            />
 
-            <Input
-                label="Apellido Paterno"
-                value={formData.lastNameP}
-                onChange={(e) => setFormData({ ...formData, lastNameP: e.target.value })}
-                placeholder="Ingrese el apellido paterno"
-                error={errors.lastNameP}
-                required
-            />
 
-            <Input
-                label="Apellido Materno"
-                value={formData.lastNameM}
-                onChange={(e) => setFormData({ ...formData, lastNameM: e.target.value })}
-                placeholder="Ingrese el apellido materno"
-                error={errors.lastNameM}
-                required
-            />
-
-            <RutInput
-                label="RUT"
-                value={formData.rut}
-                onChange={(e) => setFormData({ ...formData, rut: e.target.value })}
-                error={errors.rut}
-                required
-            />
-
-            {/* Contacto */}
-            <PhoneInput
-                label="Teléfono"
-                value={formData.phone}
-                onChange={(phone) => setFormData({ ...formData, phone })}
-                error={errors.phone}
-                required
-            />
-
-            <Input
-                label="Email"
-                type="email"
-                value={formData.email}
-                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                placeholder="correo@ejemplo.com"
-                error={errors.email}
-                required
-            />
-
-            {/* Especialidades */}
-            <SearchInput
-                label="Especialidades"
-                value={formData.specialties}
-                onChange={(specialties) => setFormData({ ...formData, specialties })}
-                options={availableSpecialties}
-                displayValue={(opt) => opt?.name}
-                multiple
-                error={errors.specialties}
-                required
-            />
-
-            {/* Dirección */}
-            <Input
-                label="Calle"
-                value={formData.address.street}
-                onChange={(e) => setFormData({
-                    ...formData,
-                    address: { ...formData.address, street: e.target.value }
-                })}
-                placeholder="Ej: Av. Providencia"
-                error={errors.addressStreet}
-                required
-            />
-
-            <Input
-                label="Número"
-                value={formData.address.number}
-                onChange={(e) => setFormData({
-                    ...formData,
-                    address: { ...formData.address, number: e.target.value }
-                })}
-                placeholder="Ej: 1234"
-                error={errors.addressNumber}
-                required
-            />
-
-            <Input
-                label="Depto/Casa"
-                value={formData.address.apartment}
-                onChange={(e) => setFormData({
-                    ...formData,
-                    address: { ...formData.address, apartment: e.target.value }
-                })}
-                placeholder="Ej: Depto 501"
-                error={errors.addressApartment}
-            />
-
-            <Select
-                label="Comuna"
-                value={formData.address.comuna}
-                onChange={(comuna) => setFormData({
-                    ...formData,
-                    address: { ...formData.address, comuna }
-                })}
-                options={comunasRM}
-                displayValue={(opt) => opt?.name}
-                error={errors.addressComuna}
-                required
-            />
-        </FormGroup>
-    );
+    if (loading) {
+        return (
+            <PageContainer
+                header={
+                    <PageHeader
+                        title="Gestión de Médicos"
+                        subtitle="Administra los médicos y sus especialidades"
+                    />
+                }
+            >
+                <div className="flex items-center justify-center h-64">
+                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500" />
+                </div>
+            </PageContainer>
+        );
+    }
 
     return (
-        <div>
-            <PageHeader
-                title="Gestión de Médicos"
-                subtitle="Administra los médicos y sus especialidades"
-                actions={
-                    <PrimaryButton
-                        icon={<Plus className="w-4 h-4" />}
-                        onClick={() => setShowCreateModal(true)}
-                    >
-                        Nuevo Médico
-                    </PrimaryButton>
-                }
-            />
-
-            <div className="card">
+        <PageContainer
+            header={
+                <PageHeader
+                    title="Gestión de Médicos"
+                    subtitle="Administra los médicos y sus especialidades"
+                    actions={
+                        <PrimaryButton
+                            icon={<Plus className="w-4 h-4" />}
+                            onClick={() => setShowCreateModal(true)}
+                        >
+                            Nuevo Médico
+                        </PrimaryButton>
+                    }
+                />
+            }
+        >
+            <div className="card overflow-x-auto">
                 <DataTable data={doctors} columns={columns} pageSize={10} />
             </div>
 
@@ -367,23 +350,36 @@ export default function DoctorManagement() {
                 submitText="Crear Médico"
                 size="lg"
             >
-                {renderDoctorForm()}
+                <DoctorForm
+                    formData={formData}
+                    setFormData={setFormData}
+                    errors={errors}
+                    availableSpecialties={availableSpecialties}
+                    comunasRM={comunasRM}
+                />
             </FormModal>
 
-            {/* Edit Modal */}
-            <FormModal
-                isOpen={showEditModal}
-                onClose={() => {
-                    setShowEditModal(false);
-                    resetForm();
-                }}
-                onSubmit={handleEditSubmit}
-                title="Editar Médico"
-                submitText="Guardar Cambios"
-                size="lg"
-            >
-                {renderDoctorForm()}
-            </FormModal>
+            {/* Details/Edit Modal Unificado */}
+            {selectedDoctor && (
+                <DoctorDetailsModal
+                    isOpen={showDetailsModal}
+                    onClose={() => {
+                        setShowDetailsModal(false);
+                        setIsEditMode(false);
+                        setSelectedDoctor(null);
+                        resetForm();
+                    }}
+                    doctor={selectedDoctor}
+                    isEditMode={isEditMode}
+                    onToggleEdit={toggleEditMode}
+                    onSave={handleEditSubmit}
+                    formData={formData}
+                    setFormData={setFormData}
+                    errors={errors}
+                    availableSpecialties={availableSpecialties}
+                    comunasRM={comunasRM}
+                />
+            )}
 
             {/* Delete Confirmation */}
             <ConfirmModal
@@ -394,10 +390,10 @@ export default function DoctorManagement() {
                 }}
                 onConfirm={handleDelete}
                 title="¿Eliminar médico?"
-                message={`¿Estás seguro de eliminar a Dr. ${selectedDoctor?.name}? Esta acción no se puede deshacer.`}
+                message={`¿Estás seguro de eliminar a Dr. ${selectedDoctor?.firstName} ${selectedDoctor?.lastNameP}? Esta acción no se puede deshacer.`}
                 confirmText="Eliminar"
                 variant="danger"
             />
-        </div>
+        </PageContainer>
     );
 }

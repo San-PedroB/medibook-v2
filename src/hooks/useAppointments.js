@@ -6,10 +6,11 @@ import {
     updateAppointment as updateAppointmentService,
     cancelAppointment as cancelAppointmentService
 } from '../services/appointmentService';
+import { getDoctorById } from '../services/doctorService'; // ✅ Importar para obtener specialties
 import { showToast } from '../components/feedback/Toast';
 
 export function useAppointments() {
-    const { companyId } = useAuthContext();
+    const { companyId, user } = useAuthContext();
     const [appointments, setAppointments] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
@@ -40,17 +41,34 @@ export function useAppointments() {
 
     const createAppointment = async (appointmentData) => {
         try {
-            const newAppointment = await createAppointmentService({
+            // Obtener IDs de especialidades del doctor (solo IDs, no objetos completos)
+            let specialtyIds = appointmentData.specialtyIds || [];
+
+            if (appointmentData.doctorId && specialtyIds.length === 0) {
+                try {
+                    const doctor = await getDoctorById(appointmentData.doctorId);
+                    specialtyIds = (doctor.specialties || []).map(s => s.id || s);
+                } catch (error) {
+                    console.warn('No se pudieron obtener las especialidades del doctor:', error);
+                }
+            }
+
+            const dataToSend = {
                 ...appointmentData,
+                specialtyIds,
                 companyId,
-            });
+                createdBy: user?.uid,
+            };
+            delete dataToSend.specialties;
+
+            const newAppointment = await createAppointmentService(dataToSend);
 
             setAppointments(prev => [...prev, newAppointment]);
             showToast.success('Cita creada exitosamente');
             return newAppointment;
         } catch (err) {
             console.error('Error creando cita:', err);
-            showToast.error('Error al crear cita');
+            showToast.error(err.message || 'Error al crear cita');
             throw err;
         }
     };

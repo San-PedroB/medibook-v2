@@ -56,8 +56,12 @@ export const calculateDV = (body) => {
 export const isValidRut = (rut) => {
     const { body, dv } = splitRut(rut);
 
-    if (!body || !dv) return false;
-    if (body.length < 7) return false;
+    if (!body || !dv) {
+        return false;
+    }
+    if (body.length < 7) {
+        return false;
+    }
 
     const calculatedDV = calculateDV(body);
     return dv === calculatedDV;
@@ -69,11 +73,20 @@ export const isValidRut = (rut) => {
  * @returns {string} RUT formateado (12.345.678-9)
  */
 export const formatRut = (rut) => {
-    const { body, dv } = splitRut(rut);
+    const cleaned = cleanRut(rut);
 
-    if (!body) return '';
+    // Si no hay nada, retornar vacío
+    if (!cleaned) return '';
+
+    // Si tiene menos de 2 caracteres, retornar tal cual (permite escribir)
+    if (cleaned.length < 2) return cleaned;
+
+    const { body, dv } = splitRut(cleaned);
+
+    // Si no hay dígito verificador, retornar solo el body
     if (!dv) return body;
 
+    // Formatear el body con puntos
     const formatted = body.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
     return `${formatted}-${dv}`;
 };

@@ -1,175 +1,128 @@
-import { useState } from 'react';
-import { Plus, Filter } from 'lucide-react';
+import { useState, useMemo } from 'react';
+import { Plus, Calendar as CalendarIcon, List as ListIcon } from 'lucide-react';
 import PageHeader from '../../components/layout/PageHeader';
+import PageContainer from '../../components/layout/PageContainer';
 import DataTable from '../../components/tables/DataTable';
 import TableActions from '../../components/tables/TableActions';
 import PrimaryButton from '../../components/buttons/PrimaryButton';
-import SecondaryButton from '../../components/buttons/SecondaryButton';
 import FormModal from '../../components/modals/FormModal';
+import Modal from '../../components/modals/Modal';
 import ConfirmModal from '../../components/modals/ConfirmModal';
-import Select from '../../components/forms/Select';
-import DatePicker from '../../components/forms/DatePicker';
-import Input from '../../components/forms/Input';
-import FormGroup from '../../components/forms/FormGroup';
-import AppointmentStatusBadge from '../../components/specialized/AppointmentStatusBadge';
 import { showToast } from '../../components/feedback/Toast';
-import { format } from 'date-fns';
-import { es } from 'date-fns/locale';
+import { useAppointments } from '../../hooks/useAppointments';
+import StatusBadge from '../../components/data-display/StatusBadge';
+import { formatDate, formatTime } from '../../utils/dateUtils';
+import RutDisplay from '../../components/data-display/RutDisplay';
+import AppointmentForm from '../../components/appointment/AppointmentForm';
+import AppointmentCalendar from '../../components/appointment/AppointmentCalendar';
+import AppointmentGroupedList from '../../components/appointment/AppointmentGroupedList';
+import CalendarLegend from '../../components/appointment/CalendarLegend';
+import {
+    APPOINTMENT_STATUS_CONFIG,
+    APPOINTMENT_EVENT_COLORS
+} from '../../constants/appointmentConstants';
 
-export default function AppointmentManagement() {
+export default function AppointmentManagement({ defaultView = 'list' }) {
+    const { appointments, loading, createAppointment, cancelAppointment } = useAppointments();
+
+    // Estados de UI
+    const [viewMode, setViewMode] = useState(defaultView); // 'list' | 'calendar'
     const [showCreateModal, setShowCreateModal] = useState(false);
-    const [showEditModal, setShowEditModal] = useState(false);
-    const [showCancelModal, setShowCancelModal] = useState(false);
     const [selectedAppointment, setSelectedAppointment] = useState(null);
-    const [formData, setFormData] = useState({
-        patient: null,
-        doctor: null,
-        date: null,
-        time: null,
-        reason: '',
-        notes: '',
-    });
+    const [showCancelModal, setShowCancelModal] = useState(false);
+    const [initialFormData, setInitialFormData] = useState(null);
+    const [listPeriod, setListPeriod] = useState('week'); // 'day' | 'week' | 'month' | 'all'
 
-    // Datos de ejemplo - en producción vendrían de Firebase
-    const appointments = [
-        {
-            id: 1,
-            patientName: 'Juan Pérez',
-            doctorName: 'María González',
-            specialty: 'Cardiología',
-            date: '2024-12-05',
-            time: '10:00',
-            status: 'confirmed',
-        },
-        {
-            id: 2,
-            patientName: 'Ana Silva',
-            doctorName: 'Carlos Rojas',
-            specialty: 'Pediatría',
-            date: '2024-12-05',
-            time: '11:30',
-            status: 'pending',
-        },
-        {
-            id: 3,
-            patientName: 'Carlos López',
-            doctorName: 'Laura Martínez',
-            specialty: 'Traumatología',
-            date: '2024-12-06',
-            time: '09:00',
-            status: 'confirmed',
-        },
-        {
-            id: 4,
-            patientName: 'María Rodríguez',
-            doctorName: 'Pedro Sánchez',
-            specialty: 'Dermatología',
-            date: '2024-12-06',
-            time: '14:00',
-            status: 'in_progress',
-        },
-        {
-            id: 5,
-            patientName: 'Luis Torres',
-            doctorName: 'Ana Fernández',
-            specialty: 'Oftalmología',
-            date: '2024-12-04',
-            time: '10:30',
-            status: 'completed',
-        },
-        {
-            id: 6,
-            patientName: 'Carmen Díaz',
-            doctorName: 'Jorge Muñoz',
-            specialty: 'Neurología',
-            date: '2024-12-03',
-            time: '15:00',
-            status: 'cancelled',
-        },
-    ];
+    // Filtrar appointments por período para la lista
+    const filteredAppointments = useMemo(() => {
+        const now = new Date();
+        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
-    // Datos para los selects
-    const patients = [
-        { id: 1, name: 'Juan Pérez' },
-        { id: 2, name: 'Ana Silva' },
-        { id: 3, name: 'Carlos López' },
-    ];
+        return appointments.filter(apt => {
+            const aptDate = apt.startAt?.toDate ? apt.startAt.toDate() : new Date(apt.startAt);
 
-    const doctors = [
-        { id: 1, name: 'María González', specialty: 'Cardiología' },
-        { id: 2, name: 'Carlos Rojas', specialty: 'Pediatría' },
-        { id: 3, name: 'Laura Martínez', specialty: 'Traumatología' },
-    ];
+            switch (listPeriod) {
+                case 'day':
+                    // Solo hoy
+                    const endToday = new Date(today);
+                    endToday.setDate(endToday.getDate() + 1);
+                    return aptDate >= today && aptDate < endToday;
 
-    const timeSlots = [
-        { id: '09:00', name: '09:00' },
-        { id: '10:00', name: '10:00' },
-        { id: '11:00', name: '11:00' },
-        { id: '14:00', name: '14:00' },
-        { id: '15:00', name: '15:00' },
-        { id: '16:00', name: '16:00' },
-    ];
+                case 'week':
+                    // Esta semana (lunes a domingo)
+                    const startOfWeek = new Date(today);
+                    const dayOfWeek = today.getDay();
+                    const diff = dayOfWeek === 0 ? 6 : dayOfWeek - 1; // Lunes como inicio
+                    startOfWeek.setDate(today.getDate() - diff);
+                    const endOfWeek = new Date(startOfWeek);
+                    endOfWeek.setDate(startOfWeek.getDate() + 7);
+                    return aptDate >= startOfWeek && aptDate < endOfWeek;
 
-    const columns = [
-        {
-            accessorKey: 'patientName',
-            header: 'Paciente',
-        },
-        {
-            accessorKey: 'doctorName',
-            header: 'Médico',
-        },
-        {
-            accessorKey: 'specialty',
-            header: 'Especialidad',
-        },
-        {
-            accessorKey: 'date',
-            header: 'Fecha',
-            cell: ({ row }) => {
-                const date = new Date(row.original.date);
-                return format(date, "dd/MM/yyyy", { locale: es });
-            },
-        },
-        {
-            accessorKey: 'time',
-            header: 'Hora',
-        },
-        {
-            accessorKey: 'status',
-            header: 'Estado',
-            cell: ({ row }) => (
-                <AppointmentStatusBadge status={row.original.status} size="sm" />
-            ),
-        },
-        {
-            id: 'actions',
-            header: 'Acciones',
-            cell: ({ row }) => (
-                <TableActions
-                    onView={() => handleView(row.original)}
-                    onEdit={() => handleEdit(row.original)}
-                    onDelete={() => handleCancelClick(row.original)}
-                />
-            ),
-        },
-    ];
+                case 'month':
+                    // Este mes
+                    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+                    const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+                    return aptDate >= startOfMonth && aptDate < endOfMonth;
 
-    const handleView = (appointment) => {
-        showToast.success(`Ver detalles de cita con ${appointment.patientName}`);
+                default: // 'all'
+                    return true;
+            }
+        });
+    }, [appointments, listPeriod]);
+
+    // Transformar appointments al formato de FullCalendar
+    const calendarEvents = useMemo(() => {
+        return appointments.map(apt => {
+            // Determinar colores: si está cancelada, siempre gris, sino por tipo
+            const colors = apt.status === 'cancelled'
+                ? APPOINTMENT_EVENT_COLORS.cancelled
+                : (APPOINTMENT_EVENT_COLORS[apt.type] || APPOINTMENT_EVENT_COLORS.consulta);
+
+            // Convertir Timestamps de Firestore a Date
+            const startDate = apt.startAt?.toDate ? apt.startAt.toDate() : new Date(apt.startAt);
+            const endDate = apt.endAt?.toDate ? apt.endAt.toDate() : new Date(apt.endAt);
+
+            return {
+                id: apt.id,
+                title: `${apt.patientName} - Dr. ${apt.doctorName}`,
+                start: startDate,
+                end: endDate,
+                backgroundColor: colors.backgroundColor,
+                borderColor: colors.borderColor,
+                textColor: '#FFFFFF',
+                extendedProps: apt,
+            };
+        });
+    }, [appointments]);
+
+    // Handlers para el Calendario
+    const handleDateSelect = (selectInfo) => {
+        setInitialFormData({ startAt: selectInfo.start });
+        setShowCreateModal(true);
     };
 
-    const handleEdit = (appointment) => {
-        setSelectedAppointment(appointment);
-        setFormData({
-            patient: patients.find(p => p.name === appointment.patientName),
-            doctor: doctors.find(d => d.name === appointment.doctorName),
-            date: new Date(appointment.date),
-            time: timeSlots.find(t => t.id === appointment.time),
-            reason: '',
-            notes: '',
-        });
-        setShowEditModal(true);
+    const handleEventClick = (clickInfo) => {
+        // clickInfo.event.extendedProps contiene el objeto completo de la cita
+        const appointment = clickInfo.event.extendedProps;
+        // Por ahora solo mostraremos detalles en consola o podríamos abrir un modal de detalle
+        // Para este MVP, si quieren editar/cancelar, mejor usar la vista de lista o implementar modal de detalle
+        console.log('Cita seleccionada:', appointment);
+        // Opcional: Mostrar modal de detalle aquí
+    };
+
+    const closeCreateModal = () => {
+        setShowCreateModal(false);
+        setInitialFormData(null);
+    };
+
+    const handleFormSubmit = async (data) => {
+        try {
+            await createAppointment(data);
+            // showToast se maneja en el hook
+            closeCreateModal();
+        } catch (error) {
+            // Error manejado en hook
+        }
     };
 
     const handleCancelClick = (appointment) => {
@@ -177,167 +130,174 @@ export default function AppointmentManagement() {
         setShowCancelModal(true);
     };
 
-    const handleCancel = () => {
-        showToast.success(`Cita con ${selectedAppointment.patientName} cancelada`);
-        setShowCancelModal(false);
-        setSelectedAppointment(null);
-    };
-
-    const handleCreateSubmit = () => {
-        if (!formData.patient || !formData.doctor || !formData.date || !formData.time) {
-            showToast.error('Por favor completa todos los campos obligatorios');
-            return;
+    const handleCancelConfirm = async () => {
+        try {
+            await cancelAppointment(selectedAppointment.id);
+            setShowCancelModal(false);
+            setSelectedAppointment(null);
+        } catch (error) {
+            // Error manejado en hook
         }
-
-        showToast.success('Cita creada exitosamente');
-        setShowCreateModal(false);
-        resetForm();
     };
 
-    const handleEditSubmit = () => {
-        if (!formData.patient || !formData.doctor || !formData.date || !formData.time) {
-            showToast.error('Por favor completa todos los campos obligatorios');
-            return;
-        }
-
-        showToast.success(`Cita actualizada exitosamente`);
-        setShowEditModal(false);
-        resetForm();
-    };
-
-    const resetForm = () => {
-        setFormData({
-            patient: null,
-            doctor: null,
-            date: null,
-            time: null,
-            reason: '',
-            notes: '',
-        });
-        setSelectedAppointment(null);
-    };
-
-    // ✅ FIXED: Renderizar el formulario directamente
-    const renderAppointmentForm = () => (
-        <FormGroup>
-            <Select
-                label="Paciente"
-                value={formData.patient}
-                onChange={(patient) => setFormData({ ...formData, patient })}
-                options={patients}
-                displayValue={(opt) => opt?.name}
-                required
-            />
-
-            <Select
-                label="Médico"
-                value={formData.doctor}
-                onChange={(doctor) => setFormData({ ...formData, doctor })}
-                options={doctors}
-                displayValue={(opt) => opt ? `${opt.name} - ${opt.specialty}` : ''}
-                required
-            />
-
-            <DatePicker
-                label="Fecha"
-                value={formData.date}
-                onChange={(date) => setFormData({ ...formData, date })}
-                minDate={new Date()}
-                required
-            />
-
-            <Select
-                label="Hora"
-                value={formData.time}
-                onChange={(time) => setFormData({ ...formData, time })}
-                options={timeSlots}
-                displayValue={(opt) => opt?.name}
-                required
-            />
-
-            <Input
-                label="Motivo de Consulta"
-                value={formData.reason}
-                onChange={(e) => setFormData({ ...formData, reason: e.target.value })}
-                placeholder="Ej: Control de rutina, dolor de cabeza"
-            />
-
-            <Input
-                label="Notas Internas"
-                value={formData.notes}
-                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                placeholder="Notas adicionales sobre la cita"
-            />
-        </FormGroup>
-    );
+    // Columnas de la tabla
+    const columns = [
+        {
+            accessorKey: 'startAt',
+            header: 'Fecha',
+            cell: ({ row }) => formatDate(row.original.startAt),
+        },
+        {
+            accessorKey: 'time',
+            header: 'Hora',
+            cell: ({ row }) => `${formatTime(row.original.startAt)} - ${formatTime(row.original.endAt)}`,
+        },
+        {
+            accessorKey: 'patientName',
+            header: 'Paciente',
+            cell: ({ row }) => (
+                <div>
+                    <div className="font-medium">{row.original.patientName}</div>
+                    <div className="text-xs text-gray-500"><RutDisplay value={row.original.patientRut} /></div>
+                </div>
+            ),
+        },
+        {
+            accessorKey: 'doctorName',
+            header: 'Doctor',
+        },
+        {
+            accessorKey: 'type',
+            header: 'Tipo',
+            cell: ({ getValue }) => getValue()?.charAt(0).toUpperCase() + getValue()?.slice(1) || '-',
+        },
+        {
+            accessorKey: 'status',
+            header: 'Estado',
+            cell: ({ getValue }) => {
+                const status = getValue();
+                const config = APPOINTMENT_STATUS_CONFIG[status] || { label: status, variant: 'default' };
+                return <StatusBadge status={config.label} variant={config.variant} />;
+            },
+        },
+        {
+            id: 'actions',
+            header: 'Acciones',
+            cell: ({ row }) => (
+                <TableActions
+                    onDelete={() => handleCancelClick(row.original)}
+                    deleteLabel="Cancelar"
+                // onView y onEdit pendientes para siguiente iteración
+                />
+            ),
+        },
+    ];
 
     return (
-        <div>
-            <PageHeader
-                title="Gestión de Citas"
-                subtitle="Administra todas las citas médicas"
-                actions={
-                    <div className="flex gap-2">
-                        <SecondaryButton icon={<Filter className="w-4 h-4" />}>
-                            Filtrar
-                        </SecondaryButton>
-                        <PrimaryButton
-                            icon={<Plus className="w-4 h-4" />}
-                            onClick={() => setShowCreateModal(true)}
-                        >
-                            Nueva Cita
-                        </PrimaryButton>
+        <PageContainer
+            header={
+                <PageHeader
+                    title="Gestión de Citas"
+                    subtitle="Administra y agenda las citas médicas"
+                    actions={
+                        <div className="flex gap-2">
+                            <button
+                                onClick={() => setViewMode(viewMode === 'list' ? 'calendar' : 'list')}
+                                className="inline-flex items-center px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+                            >
+                                {viewMode === 'list' ? (
+                                    <>
+                                        <CalendarIcon className="w-4 h-4 mr-2" />
+                                        Ver Calendario
+                                    </>
+                                ) : (
+                                    <>
+                                        <ListIcon className="w-4 h-4 mr-2" />
+                                        Ver Lista
+                                    </>
+                                )}
+                            </button>
+                            <PrimaryButton
+                                icon={<Plus className="w-4 h-4" />}
+                                onClick={() => setShowCreateModal(true)}
+                            >
+                                Nueva Cita
+                            </PrimaryButton>
+                        </div>
+                    }
+                />
+            }
+        >
+            {viewMode === 'list' ? (
+                <div className="space-y-3">
+                    {/* Filtros de período */}
+                    <div className="flex items-center gap-2 bg-white p-3 rounded-lg shadow-sm">
+                        <span className="text-sm text-gray-500 mr-2">Mostrar:</span>
+                        {[
+                            { value: 'day', label: 'Hoy' },
+                            { value: 'week', label: 'Esta Semana' },
+                            { value: 'month', label: 'Este Mes' },
+                            { value: 'all', label: 'Todas' },
+                        ].map(option => (
+                            <button
+                                key={option.value}
+                                onClick={() => setListPeriod(option.value)}
+                                className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${listPeriod === option.value
+                                    ? 'bg-blue-600 text-white'
+                                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                                    }`}
+                            >
+                                {option.label}
+                            </button>
+                        ))}
+                        <span className="ml-auto text-sm text-gray-500">
+                            {filteredAppointments.length} cita{filteredAppointments.length !== 1 ? 's' : ''}
+                        </span>
                     </div>
-                }
-            />
 
-            <div className="card">
-                <DataTable data={appointments} columns={columns} pageSize={10} />
-            </div>
+                    <AppointmentGroupedList
+                        appointments={filteredAppointments}
+                        onCancel={handleCancelClick}
+                        loading={loading}
+                    />
+                </div>
+            ) : (
+                <div className="space-y-3">
+                    <CalendarLegend />
+                    <div className="card p-4">
+                        <AppointmentCalendar
+                            events={calendarEvents}
+                            onDateSelect={handleDateSelect}
+                            onEventClick={handleEventClick}
+                        />
+                    </div>
+                </div>
+            )}
 
-            {/* Create Modal */}
-            <FormModal
+            {/* Modal de Creación - Usando Modal simple porque AppointmentForm tiene su propio form */}
+            <Modal
                 isOpen={showCreateModal}
-                onClose={() => {
-                    setShowCreateModal(false);
-                    resetForm();
-                }}
-                onSubmit={handleCreateSubmit}
-                title="Crear Nueva Cita"
-                submitText="Crear Cita"
-                size="md"
+                onClose={closeCreateModal}
+                title="Agendar Nueva Cita"
+                size="lg"
             >
-                {renderAppointmentForm()}
-            </FormModal>
+                <AppointmentForm
+                    onSubmit={handleFormSubmit}
+                    onCancel={closeCreateModal}
+                    initialData={initialFormData}
+                />
+            </Modal>
 
-            {/* Edit Modal */}
-            <FormModal
-                isOpen={showEditModal}
-                onClose={() => {
-                    setShowEditModal(false);
-                    resetForm();
-                }}
-                onSubmit={handleEditSubmit}
-                title="Editar Cita"
-                submitText="Guardar Cambios"
-                size="md"
-            >
-                {renderAppointmentForm()}
-            </FormModal>
-
-            {/* Cancel Confirmation */}
+            {/* Modal de Cancelación */}
             <ConfirmModal
                 isOpen={showCancelModal}
-                onClose={() => {
-                    setShowCancelModal(false);
-                    setSelectedAppointment(null);
-                }}
-                onConfirm={handleCancel}
-                title="¿Cancelar cita?"
-                message={`¿Estás seguro de cancelar la cita con ${selectedAppointment?.patientName}? Esta acción no se puede deshacer.`}
-                confirmText="Cancelar Cita"
-                variant="warning"
+                onClose={() => setShowCancelModal(false)}
+                onConfirm={handleCancelConfirm}
+                title="¿Cancelar Cita?"
+                message={`¿Estás seguro de cancelar la cita de ${selectedAppointment?.patientName} con Dr. ${selectedAppointment?.doctorName}?`}
+                confirmText="Sí, cancelar cita"
+                variant="danger"
             />
-        </div>
+        </PageContainer>
     );
 }

@@ -1,0 +1,133 @@
+/* Contenedor principal del calendario */
+.appointment-calendar-container {
+    background: white;
+    padding: 1rem;
+    border-radius: 0.75rem;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+/* Estilos de los eventos en el calendario */
+.appointment-event {
+    padding: 2px 4px;
+    font-size: 11px;
+    line-height: 1.3;
+    overflow: hidden;
+}
+
+.appointment-event-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+}
+
+.appointment-event-time {
+    font-weight: 600;
+    font-size: 10px;
+    opacity: 0.9;
+}
+
+.appointment-event-status {
+    font-size: 10px;
+}
+
+.appointment-event-patient {
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.appointment-event-doctor {
+    font-size: 10px;
+    opacity: 0.85;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Mejorar el aspecto de los eventos de FullCalendar */
+.fc-event {
+    border-radius: 4px !important;
+    border-width: 0 0 0 3px !important;
+    cursor: pointer;
+}
+
+.fc-event:hover {
+    filter: brightness(1.1);
+    transform: scale(1.01);
+    transition: all 0.15s ease;
+}
+
+/* Header del calendario más compacto */
+.fc .fc-toolbar {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.fc .fc-toolbar-title {
+    font-size: 1.25rem !important;
+    font-weight: 600;
+}
+
+/* Botones del calendario */
+.fc .fc-button {
+    padding: 0.4rem 0.75rem !important;
+    font-size: 0.875rem !important;
+    font-weight: 500 !important;
+    border-radius: 0.375rem !important;
+    text-transform: capitalize !important;
+}
+
+.fc .fc-button-primary {
+    background-color: #3B82F6 !important;
+    border-color: #3B82F6 !important;
+}
+
+.fc .fc-button-primary:not(:disabled):hover {
+    background-color: #2563EB !important;
+    border-color: #2563EB !important;
+}
+
+.fc .fc-button-primary:not(:disabled).fc-button-active {
+    background-color: #1D4ED8 !important;
+    border-color: #1D4ED8 !important;
+}
+
+/* Celdas del calendario */
+.fc .fc-timegrid-slot {
+    height: 2rem !important;
+}
+
+.fc .fc-timegrid-slot-label {
+    font-size: 0.75rem;
+    color: #64748B;
+}
+
+/* Línea de "ahora" */
+.fc .fc-timegrid-now-indicator-line {
+    border-color: #EF4444;
+    border-width: 2px;
+}
+
+.fc .fc-timegrid-now-indicator-arrow {
+    border-color: #EF4444;
+}
+
+/* Días del encabezado */
+.fc .fc-col-header-cell {
+    padding: 0.5rem 0;
+    font-weight: 600;
+    font-size: 0.875rem;
+    color: #374151;
+}
+
+/* Día actual */
+.fc .fc-day-today {
+    background-color: #FEF3C7 !important;
+}
+
+/* Selección de tiempo */
+.fc .fc-highlight {
+    background-color: rgba(59, 130, 246, 0.15) !important;
+}

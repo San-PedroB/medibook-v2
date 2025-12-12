@@ -41,18 +41,28 @@ export function usePatients() {
 
     const createPatient = async (patientData) => {
         try {
-            const newPatient = await createPatientService({
+            console.log('🔵 usePatients - createPatient llamado con:', patientData);
+            console.log('🔵 companyId:', companyId);
+
+            const dataToSend = {
                 ...patientData,
                 companyId,
                 createdBy: companyId, // TODO: usar uid del usuario actual
-            });
+            };
+
+            console.log('🔵 Datos a enviar al servicio:', dataToSend);
+
+            const newPatient = await createPatientService(dataToSend);
+
+            console.log('✅ Paciente creado:', newPatient);
 
             // Actualizar lista local
             setPatients(prev => [...prev, newPatient]);
             showToast.success('Paciente creado exitosamente');
             return newPatient;
         } catch (err) {
-            console.error('Error creando paciente:', err);
+            console.error('❌ Error creando paciente:', err);
+            console.error('❌ Error message:', err.message);
             showToast.error('Error al crear paciente');
             throw err;
         }

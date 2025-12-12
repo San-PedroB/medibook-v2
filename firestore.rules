@@ -1,0 +1,185 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ========================================
+    // FUNCIONES AUXILIARES
+    // ========================================
+    
+    // Verifica si el usuario está autenticado
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Verifica si el usuario es admin
+    function isAdmin() {
+      return isAuthenticated() && 
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    
+    // Verifica si el usuario es agente
+    function isAgent() {
+      return isAuthenticated() && 
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'agent';
+    }
+    
+    // Verifica si el usuario pertenece a la misma compañía
+    function isSameCompany(companyId) {
+      return isAuthenticated() && 
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.companyId == companyId;
+    }
+    
+    // Verifica si es el propio usuario
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    // ========================================
+    // COLECCIÓN: users
+    // ========================================
+    match /users/{userId} {
+      // Lectura: Solo el propio usuario o usuarios de la misma compañía
+      allow read: if isOwner(userId) || 
+                     (isAuthenticated() && 
+                      isSameCompany(resource.data.companyId));
+      
+      // Creación: Durante el registro inicial (usuario crea su propio documento)
+      // O por admins de la misma compañía
+      allow create: if (isAuthenticated() && userId == request.auth.uid) ||
+                       (isAdmin() && 
+                        isSameCompany(request.resource.data.companyId));
+      
+      // Actualización: El propio usuario puede actualizar sus datos
+      // O admins de la misma compañía
+      // NO se puede cambiar el role ni el companyId
+      allow update: if (isOwner(userId) || isAdmin()) && 
+                       isSameCompany(resource.data.companyId) &&
+                       request.resource.data.role == resource.data.role &&
+                       request.resource.data.companyId == resource.data.companyId;
+      
+      // Eliminación: Solo admins de la misma compañía
+      allow delete: if isAdmin() && 
+                       isSameCompany(resource.data.companyId);
+    }
+    
+    // ========================================
+    // COLECCIÓN: companies
+    // ========================================
+    match /companies/{companyId} {
+      // Lectura: Solo usuarios de esa compañía
+      allow read: if isSameCompany(companyId);
+      
+      // Creación: Durante el registro inicial
+      // El usuario recién creado puede crear su compañía si el ID coincide con su UID
+      allow create: if isAuthenticated() && 
+                       request.auth.uid != null && 
+                       companyId == ('company-' + request.auth.uid);
+      
+      // Actualización: Solo admins de esa compañía
+      allow update: if isAdmin() && isSameCompany(companyId);
+      
+      // Eliminación: Denegada (las empresas no deberían eliminarse)
+      allow delete: if false;
+    }
+    
+    // ========================================
+    // COLECCIÓN: doctors
+    // ========================================
+    match /doctors/{doctorId} {
+      // Lectura: Usuarios autenticados de la misma compañía
+      allow read: if isAuthenticated() && 
+                     isSameCompany(resource.data.companyId);
+      
+      // Creación: Admins y agentes de la misma compañía
+      allow create: if (isAdmin() || isAgent()) && 
+                       isSameCompany(request.resource.data.companyId);
+      
+      // Actualización: Admins y agentes de la misma compañía
+      // NO se puede cambiar el companyId
+      allow update: if (isAdmin() || isAgent()) && 
+                       isSameCompany(resource.data.companyId) &&
+                       request.resource.data.companyId == resource.data.companyId;
+      
+      // Eliminación: Solo admins de la misma compañía
+      allow delete: if isAdmin() && 
+                       isSameCompany(resource.data.companyId);
+    }
+    
+    // ========================================
+    // COLECCIÓN: patients
+    // ========================================
+    match /patients/{patientId} {
+      // Lectura: Usuarios autenticados de la misma compañía
+      allow read: if isAuthenticated() && 
+                     isSameCompany(resource.data.companyId);
+      
+      // Creación: Admins y agentes de la misma compañía
+      allow create: if (isAdmin() || isAgent()) && 
+                       isSameCompany(request.resource.data.companyId);
+      
+      // Actualización: Admins y agentes de la misma compañía
+      // NO se puede cambiar el companyId
+      allow update: if (isAdmin() || isAgent()) && 
+                       isSameCompany(resource.data.companyId) &&
+                       request.resource.data.companyId == resource.data.companyId;
+      
+      // Eliminación: Admins y agentes de la misma compañía
+      allow delete: if (isAdmin() || isAgent()) && 
+                       isSameCompany(resource.data.companyId);
+    }
+    
+    // ========================================
+    // COLECCIÓN: appointments
+    // ========================================
+    match /appointments/{appointmentId} {
+      // Lectura: Usuarios autenticados de la misma compañía
+      allow read: if isAuthenticated() && 
+                     isSameCompany(resource.data.companyId);
+      
+      // Creación: Admins y agentes de la misma compañía
+      allow create: if (isAdmin() || isAgent()) && 
+                       isSameCompany(request.resource.data.companyId);
+      
+      // Actualización: Admins y agentes de la misma compañía
+      // El companyId del documento existente debe coincidir con el del usuario
+      // Y el companyId no puede cambiar (documento resultante = documento original)
+      allow update: if (isAdmin() || isAgent()) && 
+                       isSameCompany(resource.data.companyId) &&
+                       request.resource.data.companyId == resource.data.companyId;
+      
+      // Eliminación: Admins y agentes de la misma compañía
+      allow delete: if (isAdmin() || isAgent()) && 
+                       isSameCompany(resource.data.companyId);
+    }
+    
+    // ========================================
+    // COLECCIÓN: specialties
+    // ========================================
+    match /specialties/{specialtyId} {
+      // Lectura: Usuarios autenticados de la misma compañía
+      allow read: if isAuthenticated() && 
+                     isSameCompany(resource.data.companyId);
+      
+      // Creación: Admins de la misma compañía
+      allow create: if isAdmin() && 
+                       isSameCompany(request.resource.data.companyId);
+      
+      // Actualización: Admins de la misma compañía
+      // NO se puede cambiar el companyId
+      allow update: if isAdmin() && 
+                       isSameCompany(resource.data.companyId) &&
+                       request.resource.data.companyId == resource.data.companyId;
+      
+      // Eliminación: Solo admins de la misma compañía
+      allow delete: if isAdmin() && 
+                       isSameCompany(resource.data.companyId);
+    }
+    
+    // ========================================
+    // DENEGAR TODO LO DEMÁS
+    // ========================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

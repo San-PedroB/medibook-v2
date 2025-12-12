@@ -1,25 +1,28 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import PageHeader from '../../components/layout/PageHeader';
+import PageContainer from '../../components/layout/PageContainer';
 import DataTable from '../../components/tables/DataTable';
 import TableActions from '../../components/tables/TableActions';
 import PrimaryButton from '../../components/buttons/PrimaryButton';
 import FormModal from '../../components/modals/FormModal';
 import ConfirmModal from '../../components/modals/ConfirmModal';
-import Input from '../../components/forms/Input';
-import RutInput from '../../components/forms/RutInput';
-import PhoneInput from '../../components/forms/PhoneInput';
-import DatePicker from '../../components/forms/DatePicker';
-import Select from '../../components/forms/Select';
-import FormGroup from '../../components/forms/FormGroup';
+import PatientDetailsModal from '../../components/patient/PatientDetailsModal';
+import PatientForm from '../../components/patient/PatientForm';
+import RutDisplay from '../../components/data-display/RutDisplay';
+import PhoneNumber from '../../components/data-display/PhoneNumber';
 import { showToast } from '../../components/feedback/Toast';
-import { isValidRut } from '../../utils/rutUtils';
+import { isValidRut, cleanRut } from '../../utils/rutUtils';
+import { genders } from '../../utils/genders';
 import { comunasRM } from '../../utils/comunasRM';
 import { previsionTypes } from '../../utils/previsionTypes';
+import { usePatients } from '../../hooks/usePatients';
+import { firestoreTimestampToDate } from '../../utils/dateUtils';
 
 export default function PatientManagement() {
     const [showCreateModal, setShowCreateModal] = useState(false);
-    const [showEditModal, setShowEditModal] = useState(false);
+    const [showDetailsModal, setShowDetailsModal] = useState(false);
+    const [isEditMode, setIsEditMode] = useState(false);
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [selectedPatient, setSelectedPatient] = useState(null);
     const [formData, setFormData] = useState({
@@ -38,42 +41,58 @@ export default function PatientManagement() {
             apartment: '',
             comuna: null,
         },
-        emergencyPhone: '',
+        emergencyContact: {
+            name: '',
+            phone: '',
+        },
         allergies: '',
     });
     const [errors, setErrors] = useState({});
 
-    // Datos de ejemplo - en producción vendrían de Firebase
-    const patients = [
-        { id: 1, name: 'Juan Pérez', rut: '12.345.678-9', phone: '+56 9 8888 7777', email: 'juan@example.com', age: 45 },
-        { id: 2, name: 'María González', rut: '98.765.432-1', phone: '+56 9 7777 6666', email: 'maria@example.com', age: 32 },
-        { id: 3, name: 'Carlos Rojas', rut: '11.222.333-4', phone: '+56 9 6666 5555', email: 'carlos@example.com', age: 28 },
-        { id: 4, name: 'Ana Silva', rut: '55.666.777-8', phone: '+56 9 5555 4444', email: 'ana@example.com', age: 51 },
-        { id: 5, name: 'Pedro López', rut: '22.333.444-5', phone: '+56 9 4444 3333', email: 'pedro@example.com', age: 39 },
-    ];
+    // Hook para gestionar pacientes
+    const { patients, loading, createPatient, updatePatient, deletePatient } = usePatients();
 
-    const genders = [
-        { id: 'M', name: 'Masculino' },
-        { id: 'F', name: 'Femenino' },
-        { id: 'O', name: 'Otro' },
-    ];
+
+
 
     const columns = [
         {
-            accessorKey: 'name',
+            accessorKey: 'firstName',
             header: 'Nombre',
+            cell: ({ row }) => {
+                const { firstName, lastNameP, lastNameM } = row.original;
+                return `${firstName} ${lastNameP} ${lastNameM}`;
+            },
         },
         {
             accessorKey: 'rut',
             header: 'RUT',
+            cell: ({ row }) => <RutDisplay value={row.original.rut} />,
         },
         {
-            accessorKey: 'age',
+            accessorKey: 'birthDate',
             header: 'Edad',
+            cell: ({ row }) => {
+                const birthDate = row.original.birthDate;
+                if (!birthDate) return '-';
+
+                // Convertir Timestamp de Firestore a Date si es necesario
+                const date = birthDate.toDate ? birthDate.toDate() : new Date(birthDate);
+                const today = new Date();
+                let age = today.getFullYear() - date.getFullYear();
+                const monthDiff = today.getMonth() - date.getMonth();
+
+                if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < date.getDate())) {
+                    age--;
+                }
+
+                return `${age} años`;
+            },
         },
         {
             accessorKey: 'phone',
             header: 'Teléfono',
+            cell: ({ row }) => <PhoneNumber value={row.original.phone} />,
         },
         {
             accessorKey: 'email',
@@ -93,31 +112,88 @@ export default function PatientManagement() {
     ];
 
     const handleView = (patient) => {
-        showToast.success(`Ver detalles de ${patient.name}`);
+        setSelectedPatient(patient);
+        loadPatientDataToForm(patient);
+        setIsEditMode(false);
+        setShowDetailsModal(true);
     };
 
     const handleEdit = (patient) => {
         setSelectedPatient(patient);
+        loadPatientDataToForm(patient);
+        setIsEditMode(true);
+        setShowDetailsModal(true);
+    };
+
+    const toggleEditMode = () => {
+        if (isEditMode) {
+            loadPatientDataToForm(selectedPatient);
+            setErrors({});
+        }
+        setIsEditMode(!isEditMode);
+    };
+
+    const loadPatientDataToForm = (patient) => {
+        // Función helper para encontrar objetos en arrays de opciones
+        // Soporta AMBOS formatos: viejo (objetos/nombres) y nuevo (IDs)
+        const findGender = (gender) => {
+            if (!gender) return null;
+            // Si es un objeto con id, buscar por ese id
+            if (typeof gender === 'object' && gender.id) {
+                return genders.find(g => g.id === gender.id) || null;
+            }
+            // Si es un string (ID), buscar directamente
+            return genders.find(g => g.id === gender) || null;
+        };
+
+        const findPrevisionType = (previsionType) => {
+            if (!previsionType) return null;
+            if (typeof previsionType === 'object' && previsionType.id) {
+                return previsionTypes.find(p => p.id === previsionType.id) || null;
+            }
+            return previsionTypes.find(p => p.id === previsionType) || null;
+        };
+
+        const findComuna = (comuna) => {
+            if (!comuna) return null;
+            // Si es un objeto con id
+            if (typeof comuna === 'object' && comuna.id) {
+                return comunasRM.find(c => c.id === comuna.id) || null;
+            }
+            // Si es un string, intentar buscar por id primero, luego por nombre
+            if (typeof comuna === 'string') {
+                // Buscar por ID
+                let found = comunasRM.find(c => c.id === comuna);
+                if (found) return found;
+                // Buscar por nombre (formato viejo)
+                found = comunasRM.find(c => c.name === comuna);
+                if (found) return found;
+            }
+            return null;
+        };
+
         setFormData({
-            firstName: patient.name.split(' ')[0],
-            lastNameP: patient.name.split(' ')[1] || '',
-            lastNameM: patient.name.split(' ')[2] || '',
-            rut: patient.rut,
-            phone: patient.phone,
-            birthDate: null,
-            gender: null,
-            email: patient.email,
-            previsionType: null,
+            firstName: patient.firstName || '',
+            lastNameP: patient.lastNameP || '',
+            lastNameM: patient.lastNameM || '',
+            rut: patient.rut ? cleanRut(patient.rut) : '',
+            phone: patient.phone || '',
+            birthDate: firestoreTimestampToDate(patient.birthDate),
+            gender: findGender(patient.gender),
+            email: patient.email || '',
+            previsionType: findPrevisionType(patient.previsionType),
             address: {
-                street: '',
-                number: '',
-                apartment: '',
-                comuna: null,
+                street: patient.address?.street || '',
+                number: patient.address?.number || '',
+                apartment: patient.address?.apartment || '',
+                comuna: findComuna(patient.address?.comuna),
             },
-            emergencyPhone: '',
-            allergies: '',
+            emergencyContact: patient.emergencyContact || {
+                name: '',
+                phone: '',
+            },
+            allergies: patient.allergies || '',
         });
-        setShowEditModal(true);
     };
 
     const handleDeleteClick = (patient) => {
@@ -125,10 +201,14 @@ export default function PatientManagement() {
         setShowDeleteModal(true);
     };
 
-    const handleDelete = () => {
-        showToast.success(`Paciente ${selectedPatient.name} eliminado`);
-        setShowDeleteModal(false);
-        setSelectedPatient(null);
+    const handleDelete = async () => {
+        try {
+            await deletePatient(selectedPatient.id);
+            setShowDeleteModal(false);
+            setSelectedPatient(null);
+        } catch (error) {
+            // El error ya se maneja en el hook con toast
+        }
     };
 
     const validateForm = () => {
@@ -146,7 +226,10 @@ export default function PatientManagement() {
             newErrors.lastNameM = 'El apellido materno es obligatorio';
         }
 
-        if (!formData.rut || !isValidRut(formData.rut)) {
+        // Validar RUT
+        if (!formData.rut.trim()) {
+            newErrors.rut = 'El RUT es obligatorio';
+        } else if (!isValidRut(formData.rut)) {
             newErrors.rut = 'RUT inválido';
         }
 
@@ -186,26 +269,60 @@ export default function PatientManagement() {
         return Object.keys(newErrors).length === 0;
     };
 
-    const handleCreateSubmit = () => {
+    const handleCreateSubmit = async () => {
         if (!validateForm()) {
             showToast.error('Por favor corrige los errores del formulario');
             return;
         }
 
-        showToast.success('Paciente creado exitosamente');
-        setShowCreateModal(false);
-        resetForm();
+        try {
+            // Guardar solo los IDs de los objetos seleccionados
+            await createPatient({
+                ...formData,
+                gender: formData.gender?.id || formData.gender,
+                previsionType: formData.previsionType?.id || formData.previsionType,
+                address: {
+                    ...formData.address,
+                    comuna: formData.address.comuna?.id || formData.address.comuna
+                }
+            });
+            setShowCreateModal(false);
+            resetForm();
+        } catch (error) {
+            // El error ya se maneja en el hook con toast
+        }
     };
 
-    const handleEditSubmit = () => {
+    const handleEditSubmit = async () => {
         if (!validateForm()) {
             showToast.error('Por favor corrige los errores del formulario');
             return;
         }
 
-        showToast.success(`Paciente ${selectedPatient.name} actualizado`);
-        setShowEditModal(false);
-        resetForm();
+        try {
+            // Guardar solo los IDs de los objetos seleccionados
+            const dataToUpdate = {
+                ...formData,
+                gender: formData.gender?.id || formData.gender,
+                previsionType: formData.previsionType?.id || formData.previsionType,
+                address: {
+                    ...formData.address,
+                    comuna: formData.address.comuna?.id || formData.address.comuna
+                }
+            };
+
+            await updatePatient(selectedPatient.id, dataToUpdate);
+
+            setSelectedPatient({
+                ...selectedPatient,
+                ...dataToUpdate
+            });
+
+            setIsEditMode(false);
+            setErrors({});
+        } catch (error) {
+            // El error ya se maneja en el hook con toast
+        }
     };
 
     const resetForm = () => {
@@ -225,7 +342,10 @@ export default function PatientManagement() {
                 apartment: '',
                 comuna: null,
             },
-            emergencyPhone: '',
+            emergencyContact: {
+                name: '',
+                phone: '',
+            },
             allergies: '',
         });
         setErrors({});
@@ -233,176 +353,27 @@ export default function PatientManagement() {
     };
 
     // ✅ FIXED: Renderizar el formulario directamente
-    const renderPatientForm = () => (
-        <FormGroup>
-            {/* Información Personal */}
-            <Input
-                label="Nombre"
-                value={formData.firstName}
-                onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
-                placeholder="Ingrese el nombre"
-                error={errors.firstName}
-                required
-            />
 
-            <Input
-                label="Apellido Paterno"
-                value={formData.lastNameP}
-                onChange={(e) => setFormData({ ...formData, lastNameP: e.target.value })}
-                placeholder="Ingrese el apellido paterno"
-                error={errors.lastNameP}
-                required
-            />
-
-            <Input
-                label="Apellido Materno"
-                value={formData.lastNameM}
-                onChange={(e) => setFormData({ ...formData, lastNameM: e.target.value })}
-                placeholder="Ingrese el apellido materno"
-                error={errors.lastNameM}
-                required
-            />
-
-            <RutInput
-                label="RUT"
-                value={formData.rut}
-                onChange={(e) => setFormData({ ...formData, rut: e.target.value })}
-                error={errors.rut}
-                required
-            />
-
-            <DatePicker
-                label="Fecha de Nacimiento"
-                value={formData.birthDate}
-                onChange={(date) => setFormData({ ...formData, birthDate: date })}
-                maxDate={new Date()}
-                error={errors.birthDate}
-                required
-            />
-
-            <Select
-                label="Género"
-                value={formData.gender}
-                onChange={(gender) => setFormData({ ...formData, gender })}
-                options={genders}
-                displayValue={(opt) => opt?.name}
-                error={errors.gender}
-                required
-            />
-
-            {/* Contacto */}
-            <PhoneInput
-                label="Teléfono"
-                value={formData.phone}
-                onChange={(phone) => setFormData({ ...formData, phone })}
-                error={errors.phone}
-                required
-            />
-
-            <Input
-                label="Email"
-                type="email"
-                value={formData.email}
-                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                placeholder="correo@ejemplo.com"
-                error={errors.email}
-                required
-            />
-
-            <PhoneInput
-                label="Teléfono de Emergencia"
-                value={formData.emergencyPhone}
-                onChange={(emergencyPhone) => setFormData({ ...formData, emergencyPhone })}
-                error={errors.emergencyPhone}
-            />
-
-            {/* Previsión */}
-            <Select
-                label="Tipo de Previsión"
-                value={formData.previsionType}
-                onChange={(previsionType) => setFormData({ ...formData, previsionType })}
-                options={previsionTypes}
-                displayValue={(opt) => opt?.name}
-                error={errors.previsionType}
-                required
-            />
-
-            {/* Dirección */}
-            <Input
-                label="Calle"
-                value={formData.address.street}
-                onChange={(e) => setFormData({
-                    ...formData,
-                    address: { ...formData.address, street: e.target.value }
-                })}
-                placeholder="Ej: Av. Providencia"
-                error={errors.addressStreet}
-                required
-            />
-
-            <Input
-                label="Número"
-                value={formData.address.number}
-                onChange={(e) => setFormData({
-                    ...formData,
-                    address: { ...formData.address, number: e.target.value }
-                })}
-                placeholder="Ej: 1234"
-                error={errors.addressNumber}
-                required
-            />
-
-            <Input
-                label="Depto/Casa"
-                value={formData.address.apartment}
-                onChange={(e) => setFormData({
-                    ...formData,
-                    address: { ...formData.address, apartment: e.target.value }
-                })}
-                placeholder="Ej: Depto 501"
-                error={errors.addressApartment}
-            />
-
-            <Select
-                label="Comuna"
-                value={formData.address.comuna}
-                onChange={(comuna) => setFormData({
-                    ...formData,
-                    address: { ...formData.address, comuna }
-                })}
-                options={comunasRM}
-                displayValue={(opt) => opt?.name}
-                error={errors.addressComuna}
-                required
-            />
-
-            {/* Información Médica */}
-            <Input
-                label="Alergias"
-                value={formData.allergies}
-                onChange={(e) => setFormData({ ...formData, allergies: e.target.value })}
-                placeholder="Ej: Penicilina, Polen"
-                error={errors.allergies}
-            />
-        </FormGroup>
-    );
 
     return (
-        <div>
-            <PageHeader
-                title="Gestión de Pacientes"
-                subtitle="Administra los pacientes de la empresa"
-                actions={
-                    <PrimaryButton
-                        icon={<Plus className="w-4 h-4" />}
-                        onClick={() => setShowCreateModal(true)}
-                    >
-                        Nuevo Paciente
-                    </PrimaryButton>
-                }
-            />
-
-            <div className="card">
+        <PageContainer
+            header={
+                <PageHeader
+                    title="Gestión de Pacientes"
+                    subtitle="Administra los pacientes de la empresa"
+                    actions={
+                        <PrimaryButton
+                            icon={<Plus className="w-4 h-4" />}
+                            onClick={() => setShowCreateModal(true)}
+                        >
+                            Nuevo Paciente
+                        </PrimaryButton>
+                    }
+                />
+            }
+        >
+            {/* Tabla */}
+            <div className="card overflow-x-auto">
                 <DataTable data={patients} columns={columns} pageSize={10} />
             </div>
 
@@ -418,23 +389,38 @@ export default function PatientManagement() {
                 submitText="Crear Paciente"
                 size="lg"
             >
-                {renderPatientForm()}
+                <PatientForm
+                    formData={formData}
+                    setFormData={setFormData}
+                    errors={errors}
+                    genders={genders}
+                    previsionTypes={previsionTypes}
+                    comunasRM={comunasRM}
+                />
             </FormModal>
 
-            {/* Edit Modal */}
-            <FormModal
-                isOpen={showEditModal}
-                onClose={() => {
-                    setShowEditModal(false);
-                    resetForm();
-                }}
-                onSubmit={handleEditSubmit}
-                title="Editar Paciente"
-                submitText="Guardar Cambios"
-                size="lg"
-            >
-                {renderPatientForm()}
-            </FormModal>
+            {/* Details/Edit Modal Unificado */}
+            {selectedPatient && (
+                <PatientDetailsModal
+                    isOpen={showDetailsModal}
+                    onClose={() => {
+                        setShowDetailsModal(false);
+                        setIsEditMode(false);
+                        setSelectedPatient(null);
+                        resetForm();
+                    }}
+                    patient={selectedPatient}
+                    isEditMode={isEditMode}
+                    onToggleEdit={toggleEditMode}
+                    onSave={handleEditSubmit}
+                    formData={formData}
+                    setFormData={setFormData}
+                    errors={errors}
+                    genders={genders}
+                    previsionTypes={previsionTypes}
+                    comunasRM={comunasRM}
+                />
+            )}
 
             {/* Delete Confirmation */}
             <ConfirmModal
@@ -445,10 +431,10 @@ export default function PatientManagement() {
                 }}
                 onConfirm={handleDelete}
                 title="¿Eliminar paciente?"
-                message={`¿Estás seguro de eliminar a ${selectedPatient?.name}? Esta acción no se puede deshacer.`}
+                message={`¿Estás seguro de eliminar a ${selectedPatient?.firstName} ${selectedPatient?.lastNameP}? Esta acción no se puede deshacer.`}
                 confirmText="Eliminar"
                 variant="danger"
             />
-        </div>
+        </PageContainer>
     );
 }

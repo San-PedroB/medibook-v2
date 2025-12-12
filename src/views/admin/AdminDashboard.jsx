@@ -1,5 +1,6 @@
 import { Users, Stethoscope, Calendar, UserPlus } from 'lucide-react';
 import PageHeader from '../../components/layout/PageHeader';
+import PageContainer from '../../components/layout/PageContainer';
 import StatCard from '../../components/cards/StatCard';
 import AppointmentCard from '../../components/cards/AppointmentCard';
 import { showToast } from '../../components/feedback/Toast';
@@ -48,11 +49,14 @@ export default function AdminDashboard() {
     };
 
     return (
-        <div>
-            <PageHeader
-                title="Dashboard Administrativo"
-                subtitle="Panel de control y resumen general de la empresa"
-            />
+        <PageContainer
+            header={
+                <PageHeader
+                    title="Dashboard Administrativo"
+                    subtitle="Panel de control y resumen general de la empresa"
+                />
+            }
+        >
 
             {/* Stats Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
@@ -147,6 +151,6 @@ export default function AdminDashboard() {
                     </a>
                 </div>
             </div>
-        </div>
+        </PageContainer>
     );
 }

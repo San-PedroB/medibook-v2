@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import { Listbox, Transition } from '@headlessui/react';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, X } from 'lucide-react';
 
 export default function Select({
     label,
@@ -13,8 +13,45 @@ export default function Select({
     placeholder = "Seleccionar...",
     className = "",
     displayValue = (option) => option?.label || option?.name || '',
+    multiple = false,
     ...props
 }) {
+    const handleRemove = (e, optionToRemove) => {
+        e.stopPropagation();
+        if (multiple && Array.isArray(value)) {
+            onChange(value.filter(item => item.id !== optionToRemove.id));
+        }
+    };
+
+    const renderValue = () => {
+        if (multiple && Array.isArray(value) && value.length > 0) {
+            return (
+                <div className="flex flex-wrap gap-1">
+                    {value.map((item, idx) => (
+                        <span
+                            key={idx}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-100 text-blue-800 rounded text-sm"
+                        >
+                            {displayValue(item)}
+                            <span
+                                onClick={(e) => handleRemove(e, item)}
+                                className="hover:text-blue-600 cursor-pointer"
+                            >
+                                <X className="w-3 h-3" />
+                            </span>
+                        </span>
+                    ))}
+                </div>
+            );
+        }
+
+        if (!multiple && value) {
+            return <span>{displayValue(value)}</span>;
+        }
+
+        return <span className="text-gray-400">{placeholder}</span>;
+    };
+
     return (
         <div className="form-group">
             {label && (
@@ -24,7 +61,7 @@ export default function Select({
                 </label>
             )}
 
-            <Listbox value={value} onChange={onChange} disabled={disabled}>
+            <Listbox value={value} onChange={onChange} disabled={disabled} multiple={multiple}>
                 <div className="relative">
                     <Listbox.Button
                         className={`
@@ -34,10 +71,8 @@ export default function Select({
               ${className}
             `}
                     >
-                        <span className={value ? '' : 'text-gray-400'}>
-                            {value ? displayValue(value) : placeholder}
-                        </span>
-                        <ChevronDown className="w-5 h-5 text-gray-400" />
+                        {renderValue()}
+                        <ChevronDown className="w-5 h-5 text-gray-400 flex-shrink-0" />
                     </Listbox.Button>
 
                     <Transition

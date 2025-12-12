@@ -107,14 +107,10 @@ export function validateAgentForm(agent) {
 
 export function validateAppointmentForm(appointment) {
   const errors = {};
-  if (!appointment.patientId) errors.patientId = "Requerido";
-  if (!appointment.doctorId) errors.doctorId = "Requerido";
-  if (!appointment.start) errors.start = "Requerido";
-  if (!appointment.end) errors.end = "Requerido";
-
-  if (appointment.start && appointment.end && new Date(appointment.start) >= new Date(appointment.end)) {
-    errors.end = "La fecha de término debe ser posterior al inicio";
-  }
+  if (!appointment.patientId) errors.patientId = "Seleccione un paciente";
+  if (!appointment.doctorId) errors.doctorId = "Seleccione un doctor";
+  if (!appointment.startAt) errors.startAt = "Seleccione fecha y hora";
+  if (!appointment.duration) errors.duration = "Seleccione una duración";
 
   return errors;
 }

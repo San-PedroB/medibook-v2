@@ -1,25 +1,26 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import PageHeader from '../../components/layout/PageHeader';
+import PageContainer from '../../components/layout/PageContainer';
 import DataTable from '../../components/tables/DataTable';
 import TableActions from '../../components/tables/TableActions';
 import PrimaryButton from '../../components/buttons/PrimaryButton';
 import FormModal from '../../components/modals/FormModal';
 import ConfirmModal from '../../components/modals/ConfirmModal';
-import Input from '../../components/forms/Input';
-import RutInput from '../../components/forms/RutInput';
-import PhoneInput from '../../components/forms/PhoneInput';
-import FormGroup from '../../components/forms/FormGroup';
+import AgentDetailsModal from '../../components/agent/AgentDetailsModal';
+import AgentForm from '../../components/agent/AgentForm';
+import StatusBadge from '../../components/data-display/StatusBadge';
 import { showToast } from '../../components/feedback/Toast';
-import { isValidRut } from '../../utils/rutUtils';
-import useAgents from '../../hooks/useAgents'; // ✅ NUEVO
+import { isValidRut, cleanRut } from '../../utils/rutUtils';
+import { useAgents } from '../../hooks/useAgents';
 
 export default function AgentManagement() {
     // ✅ NUEVO: Conectar con Firebase
     const { agents, loading, createAgent, updateAgent, deleteAgent, changeAgentPassword } = useAgents();
 
     const [showCreateModal, setShowCreateModal] = useState(false);
-    const [showEditModal, setShowEditModal] = useState(false);
+    const [showDetailsModal, setShowDetailsModal] = useState(false);
+    const [isEditMode, setIsEditMode] = useState(false);
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [selectedAgent, setSelectedAgent] = useState(null);
     const [formData, setFormData] = useState({
@@ -30,36 +31,39 @@ export default function AgentManagement() {
         phone: '',
         email: '',
         password: '',
-        confirmPassword: '', // ✅ NUEVO
+        confirmPassword: '',
     });
     const [errors, setErrors] = useState({});
 
-    // ✅ REMOVED: Datos de ejemplo eliminados
 
     const columns = [
         {
-            accessorKey: 'name',
+            accessorKey: 'firstName',
             header: 'Nombre',
+            cell: ({ row }) => {
+                const { firstName, lastNameP, lastNameM } = row.original;
+                return `${firstName || ''} ${lastNameP || ''} ${lastNameM || ''}`.trim();
+            },
         },
         {
             accessorKey: 'email',
             header: 'Email',
         },
         {
-            accessorKey: 'createdAt',
-            header: 'Fecha de Creación',
-        },
-        {
-            accessorKey: 'status',
+            accessorKey: 'isOnline',
             header: 'Estado',
-            cell: ({ row }) => (
-                <span className={`inline-flex px-2 py-1 text-xs font-medium rounded-full ${row.original.status === 'Activo'
-                    ? 'bg-green-100 text-green-800'
-                    : 'bg-gray-100 text-gray-800'
-                    }`}>
-                    {row.original.status}
-                </span>
-            ),
+            cell: ({ row }) => {
+                const isOnline = row.original.isOnline;
+                return (
+                    <StatusBadge
+                        status={isOnline ? 'active' : 'inactive'}
+                        customLabels={{
+                            active: 'En línea',
+                            inactive: 'Desconectado'
+                        }}
+                    />
+                );
+            },
         },
         {
             id: 'actions',
@@ -75,21 +79,39 @@ export default function AgentManagement() {
     ];
 
     const handleView = (agent) => {
-        showToast.success(`Ver detalles de ${agent.name}`);
+        setSelectedAgent(agent);
+        loadAgentDataToForm(agent);
+        setIsEditMode(false);
+        setShowDetailsModal(true);
     };
 
     const handleEdit = (agent) => {
         setSelectedAgent(agent);
+        loadAgentDataToForm(agent);
+        setIsEditMode(true);
+        setShowDetailsModal(true);
+    };
+
+    const toggleEditMode = () => {
+        if (isEditMode) {
+            // Cancelar edición: recargar datos originales
+            loadAgentDataToForm(selectedAgent);
+            setErrors({});
+        }
+        setIsEditMode(!isEditMode);
+    };
+
+    const loadAgentDataToForm = (agent) => {
         setFormData({
-            firstName: agent.name.split(' ')[0],
-            lastNameP: agent.name.split(' ')[1] || '',
-            lastNameM: agent.name.split(' ')[2] || '',
-            rut: '',
-            phone: '',
-            email: agent.email,
+            firstName: agent.firstName || '',
+            lastNameP: agent.lastNameP || '',
+            lastNameM: agent.lastNameM || '',
+            rut: agent.rut ? cleanRut(agent.rut) : '',
+            phone: agent.phone || '',
+            email: agent.email || '',
             password: '',
+            confirmPassword: '',
         });
-        setShowEditModal(true);
     };
 
     const handleDeleteClick = (agent) => {
@@ -97,10 +119,14 @@ export default function AgentManagement() {
         setShowDeleteModal(true);
     };
 
-    const handleDelete = () => {
-        showToast.success(`Agente ${selectedAgent.name} eliminado`);
-        setShowDeleteModal(false);
-        setSelectedAgent(null);
+    const handleDelete = async () => {
+        try {
+            await deleteAgent(selectedAgent.id);
+            setShowDeleteModal(false);
+            setSelectedAgent(null);
+        } catch (error) {
+            // El error ya se maneja en el hook con toast
+        }
     };
 
     const validateForm = () => {
@@ -118,11 +144,11 @@ export default function AgentManagement() {
             newErrors.lastNameM = 'El apellido materno es obligatorio';
         }
 
-        // Validación de RUT mejorada
-        if (!formData.rut) {
+        // Validación de RUT estandarizada
+        if (!formData.rut.trim()) {
             newErrors.rut = 'El RUT es obligatorio';
         } else if (!isValidRut(formData.rut)) {
-            newErrors.rut = 'RUT inválido. Verifica el dígito verificador';
+            newErrors.rut = 'RUT inválido';
         }
 
         if (!formData.phone) {
@@ -134,16 +160,16 @@ export default function AgentManagement() {
         }
 
         // Validación de contraseña mejorada
-        if (!showEditModal && !formData.password) {
+        if (!isEditMode && !formData.password) {
             newErrors.password = 'La contraseña es obligatoria';
         } else if (formData.password && formData.password.length > 0 && formData.password.length < 6) {
             newErrors.password = 'La contraseña debe tener al menos 6 caracteres';
         }
 
         // ✅ NUEVO: Validar que las contraseñas coincidan
-        if (!showEditModal && formData.password && formData.password !== formData.confirmPassword) {
+        if (!isEditMode && formData.password && formData.password !== formData.confirmPassword) {
             newErrors.confirmPassword = 'Las contraseñas no coinciden';
-        } else if (showEditModal && formData.password && formData.password !== formData.confirmPassword) {
+        } else if (isEditMode && formData.password && formData.password !== formData.confirmPassword) {
             newErrors.confirmPassword = 'Las contraseñas no coinciden';
         }
 
@@ -163,7 +189,7 @@ export default function AgentManagement() {
                 firstName: formData.firstName,
                 lastNameP: formData.lastNameP,
                 lastNameM: formData.lastNameM,
-                rut: formData.rut,
+                rut: cleanRut(formData.rut), // ✅ Limpiar RUT antes de guardar
                 phone: formData.phone,
                 email: formData.email,
                 password: formData.password
@@ -184,12 +210,12 @@ export default function AgentManagement() {
         }
 
         try {
-            // ✅ NUEVO: Actualizar agente
+            // ✅ Actualizar agente
             await updateAgent(selectedAgent.id, {
                 firstName: formData.firstName,
                 lastNameP: formData.lastNameP,
                 lastNameM: formData.lastNameM,
-                rut: formData.rut,
+                rut: cleanRut(formData.rut),
                 phone: formData.phone,
                 email: formData.email
             });
@@ -199,9 +225,20 @@ export default function AgentManagement() {
                 await changeAgentPassword(selectedAgent.id, formData.password);
             }
 
+            // Actualizar el agente seleccionado con los nuevos datos
+            setSelectedAgent({
+                ...selectedAgent,
+                firstName: formData.firstName,
+                lastNameP: formData.lastNameP,
+                lastNameM: formData.lastNameM,
+                rut: cleanRut(formData.rut),
+                phone: formData.phone,
+                email: formData.email
+            });
+
             showToast.success('Agente actualizado exitosamente');
-            setShowEditModal(false);
-            resetForm();
+            setIsEditMode(false); // Volver a modo lectura
+            setErrors({});
         } catch (error) {
             showToast.error(error.message || 'Error al actualizar agente');
         }
@@ -216,113 +253,31 @@ export default function AgentManagement() {
             phone: '',
             email: '',
             password: '',
-            confirmPassword: '', // ✅ NUEVO
+            confirmPassword: '',
         });
         setErrors({});
         setSelectedAgent(null);
     };
 
-    // ✅ FIXED: Renderizar el formulario directamente en lugar de componente anidado
-    const renderAgentForm = () => (
-        <FormGroup>
-            <Input
-                label="Nombre"
-                value={formData.firstName}
-                onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
-                placeholder="Ingrese el nombre"
-                error={errors.firstName}
-                required
-            />
-
-            <Input
-                label="Apellido Paterno"
-                value={formData.lastNameP}
-                onChange={(e) => setFormData({ ...formData, lastNameP: e.target.value })}
-                placeholder="Ingrese el apellido paterno"
-                error={errors.lastNameP}
-                required
-            />
-
-            <Input
-                label="Apellido Materno"
-                value={formData.lastNameM}
-                onChange={(e) => setFormData({ ...formData, lastNameM: e.target.value })}
-                placeholder="Ingrese el apellido materno"
-                error={errors.lastNameM}
-                required
-            />
-
-            <RutInput
-                label="RUT"
-                value={formData.rut}
-                onChange={(e) => setFormData({ ...formData, rut: e.target.value })}
-                error={errors.rut}
-                required
-            />
-
-            <PhoneInput
-                label="Teléfono"
-                value={formData.phone}
-                onChange={(phone) => setFormData({ ...formData, phone })}
-                error={errors.phone}
-                required
-            />
-
-            <Input
-                label="Email"
-                type="email"
-                value={formData.email}
-                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                placeholder="correo@ejemplo.com"
-                error={errors.email}
-                required
-            />
-
-            <Input
-                label={showEditModal ? "Nueva Contraseña (opcional)" : "Contraseña"}
-                type="password"
-                value={formData.password}
-                onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                placeholder="Mínimo 6 caracteres"
-                error={errors.password}
-                required={!showEditModal}
-            />
-
-            {/* ✅ NUEVO: Campo Confirmar Contraseña */}
-            <Input
-                label={showEditModal ? "Confirmar Nueva Contraseña" : "Confirmar Contraseña"}
-                type="password"
-                value={formData.confirmPassword}
-                onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
-                placeholder="Repite la contraseña"
-                error={errors.confirmPassword}
-                required={!showEditModal}
-            />
-
-            {showEditModal && (
-                <p className="text-sm text-gray-600">
-                    Deja la contraseña vacía si no deseas cambiarla
-                </p>
-            )}
-        </FormGroup>
-    );
 
     return (
-        <div>
-            <PageHeader
-                title="Gestión de Agentes"
-                subtitle="Administra los agentes operadores de la empresa"
-                actions={
-                    <PrimaryButton
-                        icon={<Plus className="w-4 h-4" />}
-                        onClick={() => setShowCreateModal(true)}
-                    >
-                        Nuevo Agente
-                    </PrimaryButton>
-                }
-            />
-
-            <div className="card">
+        <PageContainer
+            header={
+                <PageHeader
+                    title="Gestión de Agentes"
+                    subtitle="Administra los agentes operadores de la empresa"
+                    actions={
+                        <PrimaryButton
+                            icon={<Plus className="w-4 h-4" />}
+                            onClick={() => setShowCreateModal(true)}
+                        >
+                            Nuevo Agente
+                        </PrimaryButton>
+                    }
+                />
+            }
+        >
+            <div className="card overflow-x-auto">
                 <DataTable data={agents} columns={columns} pageSize={10} />
             </div>
 
@@ -338,23 +293,33 @@ export default function AgentManagement() {
                 submitText="Crear Agente"
                 size="md"
             >
-                {renderAgentForm()}
+                <AgentForm
+                    formData={formData}
+                    setFormData={setFormData}
+                    errors={errors}
+                    showPasswordFields={true}
+                />
             </FormModal>
 
-            {/* Edit Modal */}
-            <FormModal
-                isOpen={showEditModal}
-                onClose={() => {
-                    setShowEditModal(false);
-                    resetForm();
-                }}
-                onSubmit={handleEditSubmit}
-                title="Editar Agente"
-                submitText="Guardar Cambios"
-                size="md"
-            >
-                {renderAgentForm()}
-            </FormModal>
+            {/* Details/Edit Modal Unificado */}
+            {selectedAgent && (
+                <AgentDetailsModal
+                    isOpen={showDetailsModal}
+                    onClose={() => {
+                        setShowDetailsModal(false);
+                        setIsEditMode(false);
+                        setSelectedAgent(null);
+                        resetForm();
+                    }}
+                    agent={selectedAgent}
+                    isEditMode={isEditMode}
+                    onToggleEdit={toggleEditMode}
+                    onSave={handleEditSubmit}
+                    formData={formData}
+                    setFormData={setFormData}
+                    errors={errors}
+                />
+            )}
 
             {/* Delete Confirmation */}
             <ConfirmModal
@@ -365,10 +330,10 @@ export default function AgentManagement() {
                 }}
                 onConfirm={handleDelete}
                 title="¿Eliminar agente?"
-                message={`¿Estás seguro de eliminar a ${selectedAgent?.name}? Esta acción no se puede deshacer y el agente perderá acceso al sistema.`}
+                message={`¿Estás seguro de eliminar a ${selectedAgent?.firstName} ${selectedAgent?.lastNameP}? Esta acción no se puede deshacer y el agente perderá acceso al sistema.`}
                 confirmText="Eliminar"
                 variant="danger"
             />
-        </div>
+        </PageContainer>
     );
 }

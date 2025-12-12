@@ -9,6 +9,7 @@ import {
   doc,
   setDoc,
   getDoc,
+  updateDoc,
   serverTimestamp,
   query,
   collection,
@@ -16,113 +17,6 @@ import {
   orderBy,
   getDocs
 } from "firebase/firestore";
-
-/**
- * Crea un usuario en Firebase Auth y retorna el uid
- */
-async function createAuthUser(email, password) {
-  const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-  return userCredential.user.uid;
-}
-
-/**
- * Crea un documento de empresa y retorna el companyId
- */
-async function createCompany({
-  name,
-  businessName,
-  rutCompany,
-  industry,
-  phoneCompany,
-  street,
-  number,
-  office = "",
-  city,
-  website = ""
-}, uid) {
-  const companyId = `company-${uid}`;
-  await setDoc(doc(db, "companies", companyId), {
-    name,
-    businessName,
-    rut: rutCompany,
-    industry,
-    phone: phoneCompany,
-    address: { street, number, office, city },
-    website,
-    createdAt: serverTimestamp()
-  });
-  return companyId;
-}
-
-
-/**
- * Crea perfil de usuario en "users" para metadata de la cuenta (admin)
- */
-async function createUserProfile(uid, { email, firstName, lastNameP, lastNameM, rutAdmin, phoneAdmin }, companyId, companyName) {
-  await setDoc(doc(db, "users", uid), {
-    email,
-    role: "admin",
-    companyId,
-    companyName,
-    firstName,
-    lastNameP,
-    lastNameM,
-    rut: rutAdmin,
-    phone: phoneAdmin,
-    createdAt: serverTimestamp()
-  });
-}
-
-
-export async function registerAdminWithCompany({ admin, company, account }) {
-  const { firstName, lastNameP, lastNameM, rutAdmin, phoneAdmin } = admin;
-  const { name, businessName, rutCompany, industry, phoneCompany, street, number, office, city, website } = company;
-  const { email, password } = account;
-
-  // 1. Crear usuario en Auth
-  let userCredential;
-  try {
-    userCredential = await createUserWithEmailAndPassword(auth, email, password);
-  } catch (e) {
-    console.error("Error creando usuario en Auth:", e);
-    throw e;
-  }
-  const uid = userCredential.user.uid;
-
-  // 2. Crear empresa
-  let companyId;
-  try {
-    companyId = await createCompany(
-      { name, businessName, rutCompany, industry, phoneCompany, street, number, office, city, website },
-      uid
-    );
-  } catch (e) {
-    console.error("Error creando empresa:", e);
-    throw e;
-  }
-
-  // 3. Crear perfil de usuario en Firestore
-  try {
-    await createUserProfile(
-      uid,
-      {
-        email,
-        firstName,
-        lastNameP,
-        lastNameM,
-        rutAdmin,
-        phoneAdmin
-      },
-      companyId,
-      name
-    );
-  } catch (e) {
-    console.error("Error creando perfil de usuario en Firestore:", e);
-    throw e;
-  }
-
-  return { uid, companyId };
-}
 
 export async function getAdminsByCompanyId(companyId) {
   const q = query(
@@ -286,7 +180,9 @@ export async function updateAgentPassword({ agentId, newPassword }) {
  */
 export async function registerCompanyAndAdmin({ company, admin }) {
   try {
+
     // 1. Crear usuario admin en Firebase Auth
+
     const userCredential = await createUserWithEmailAndPassword(
       auth,
       admin.email,
@@ -294,8 +190,10 @@ export async function registerCompanyAndAdmin({ company, admin }) {
     );
     const uid = userCredential.user.uid;
 
+
     // 2. Crear ID de compañía
     const companyId = `company-${uid}`;
+
 
     // 3. Crear documento de compañía
     await setDoc(doc(db, "companies", companyId), {
@@ -314,7 +212,9 @@ export async function registerCompanyAndAdmin({ company, admin }) {
       createdAt: serverTimestamp(),
     });
 
+
     // 4. Crear documento de usuario admin
+
     await setDoc(doc(db, "users", uid), {
       companyId,
       companyName: company.name,
@@ -328,9 +228,41 @@ export async function registerCompanyAndAdmin({ company, admin }) {
       createdAt: serverTimestamp(),
     });
 
+
     return { uid, companyId };
   } catch (error) {
-    console.error("Error registrando compañía y admin:", error);
+    console.error("❌ Error registrando compañía y admin:", error);
+
     throw new Error(error.message || "Error al registrar la compañía");
+  }
+}
+
+/**
+ * ✅ NUEVO: Marca al usuario como online
+ */
+export async function setUserOnline(userId) {
+  try {
+    const userRef = doc(db, "users", userId);
+    await updateDoc(userRef, {
+      isOnline: true,
+      lastSeen: serverTimestamp()
+    });
+  } catch (error) {
+    console.error("Error setting user online:", error);
+  }
+}
+
+/**
+ * ✅ NUEVO: Marca al usuario como offline
+ */
+export async function setUserOffline(userId) {
+  try {
+    const userRef = doc(db, "users", userId);
+    await updateDoc(userRef, {
+      isOnline: false,
+      lastSeen: serverTimestamp()
+    });
+  } catch (error) {
+    console.error("Error setting user offline:", error);
   }
 }

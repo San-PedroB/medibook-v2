@@ -1,13 +1,14 @@
 import { useState, useEffect } from 'react';
 import { useAuthContext } from '../context/AuthContext';
 import {
-    getAgentsByCompanyId,
     registerAgent,
     updateAgentById,
     deleteAgentById,
     updateAgentPassword
 } from '../services/userService';
 import { showToast } from '../components/feedback/Toast';
+import { collection, query, where, orderBy, onSnapshot } from 'firebase/firestore';
+import { db } from '../firebase/firebaseConfig';
 
 export function useAgents() {
     const { companyId } = useAuthContext();
@@ -21,30 +22,40 @@ export function useAgents() {
             return;
         }
 
-        loadAgents();
-    }, [companyId]);
+        // ✅ Usar onSnapshot para actualizaciones en tiempo real
+        const q = query(
+            collection(db, "users"),
+            where("role", "==", "agent"),
+            where("companyId", "==", companyId),
+            orderBy("createdAt", "desc")
+        );
 
-    const loadAgents = async () => {
-        try {
-            setLoading(true);
-            setError(null);
-            const data = await getAgentsByCompanyId(companyId);
-            setAgents(data);
-        } catch (err) {
-            console.error('Error cargando agentes:', err);
-            setError(err.message);
-            showToast.error('Error al cargar agentes');
-        } finally {
-            setLoading(false);
-        }
-    };
+        const unsubscribe = onSnapshot(q,
+            (snapshot) => {
+                const agentsData = snapshot.docs.map(doc => ({
+                    id: doc.id,
+                    ...doc.data()
+                }));
+                setAgents(agentsData);
+                setLoading(false);
+                setError(null);
+            },
+            (err) => {
+                console.error('Error cargando agentes:', err);
+                setError(err.message);
+                showToast.error('Error al cargar agentes');
+                setLoading(false);
+            }
+        );
+
+        // Cleanup: desuscribirse cuando el componente se desmonte
+        return () => unsubscribe();
+    }, [companyId]);
 
     const createAgent = async (agentData) => {
         try {
             const result = await registerAgent(agentData);
-
-            // Recargar lista para obtener el agente recién creado
-            await loadAgents();
+            // ✅ No necesitamos recargar, onSnapshot lo hará automáticamente
             showToast.success('Agente creado exitosamente');
             return result;
         } catch (err) {
@@ -57,10 +68,7 @@ export function useAgents() {
     const updateAgent = async (agentId, agentData) => {
         try {
             await updateAgentById(agentId, agentData);
-
-            setAgents(prev =>
-                prev.map(a => a.id === agentId ? { ...a, ...agentData } : a)
-            );
+            // ✅ No necesitamos actualizar manualmente, onSnapshot lo hará
             showToast.success('Agente actualizado exitosamente');
         } catch (err) {
             console.error('Error actualizando agente:', err);
@@ -101,6 +109,5 @@ export function useAgents() {
         updateAgent,
         deleteAgent,
         changePassword,
-        refresh: loadAgents,
     };
 }

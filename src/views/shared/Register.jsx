@@ -5,7 +5,7 @@ import RutInput from '../../components/forms/RutInput';
 import PhoneInput from '../../components/forms/PhoneInput';
 import PrimaryButton from '../../components/buttons/PrimaryButton';
 import { showToast } from '../../components/feedback/Toast';
-import { isValidRut } from '../../utils/rutUtils';
+import { isValidRut, cleanRut } from '../../utils/rutUtils';
 import { registerCompanyAndAdmin } from '../../services/userService';
 
 export default function Register() {
@@ -117,20 +117,24 @@ export default function Register() {
     const handleSubmit = async (e) => {
         e.preventDefault();
 
+
         if (!validateForm()) {
+
             showToast.error('Por favor corrige los errores del formulario');
             return;
         }
 
+
         setLoading(true);
 
         try {
+
             await registerCompanyAndAdmin({
                 // Datos de la Compañía
                 company: {
                     name: formData.companyName,
                     businessName: formData.businessName,
-                    rut: formData.companyRut,
+                    rut: cleanRut(formData.companyRut), // ✅ Limpiar RUT antes de guardar
                     phone: formData.companyPhone,
                     industry: formData.industry,
                     address: {
@@ -146,16 +150,18 @@ export default function Register() {
                     firstName: formData.firstName,
                     lastNameP: formData.lastNameP,
                     lastNameM: formData.lastNameM,
-                    rut: formData.adminRut,
+                    rut: cleanRut(formData.adminRut), // ✅ Limpiar RUT antes de guardar
                     phone: formData.adminPhone,
                     email: formData.email,
                     password: formData.password,
                 },
             });
 
+
             showToast.success('Compañía y administrador creados exitosamente');
             navigate('/login');
         } catch (error) {
+
             showToast.error(error.message || 'Error al registrar la compañía');
         } finally {
             setLoading(false);
@@ -188,6 +194,7 @@ export default function Register() {
                                 onChange={(e) => setFormData({ ...formData, companyName: e.target.value })}
                                 placeholder="MediCal H"
                                 error={errors.companyName}
+                                maxLength={100}
                                 required
                             />
 
@@ -197,6 +204,7 @@ export default function Register() {
                                 onChange={(e) => setFormData({ ...formData, businessName: e.target.value })}
                                 placeholder="MediCal"
                                 error={errors.businessName}
+                                maxLength={150}
                                 required
                             />
 
@@ -243,6 +251,7 @@ export default function Register() {
                                 onChange={(e) => setFormData({ ...formData, website: e.target.value })}
                                 placeholder="www.ejemplo.cl (opcional)"
                                 error={errors.website}
+                                maxLength={100}
                             />
                         </div>
 
@@ -257,6 +266,7 @@ export default function Register() {
                                 onChange={(e) => setFormData({ ...formData, city: e.target.value })}
                                 placeholder="Santiago"
                                 error={errors.city}
+                                maxLength={50}
                                 required
                             />
 
@@ -266,6 +276,7 @@ export default function Register() {
                                 onChange={(e) => setFormData({ ...formData, street: e.target.value })}
                                 placeholder="Arreola"
                                 error={errors.street}
+                                maxLength={100}
                                 required
                             />
 
@@ -275,6 +286,7 @@ export default function Register() {
                                 onChange={(e) => setFormData({ ...formData, number: e.target.value })}
                                 placeholder="1420"
                                 error={errors.number}
+                                maxLength={10}
                                 required
                             />
 
@@ -284,6 +296,7 @@ export default function Register() {
                                 onChange={(e) => setFormData({ ...formData, office: e.target.value })}
                                 placeholder="Piso 3 (opcional)"
                                 error={errors.office}
+                                maxLength={50}
                             />
                         </div>
                     </div>
@@ -301,6 +314,7 @@ export default function Register() {
                                 onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
                                 placeholder="Pedro"
                                 error={errors.firstName}
+                                maxLength={50}
                                 required
                             />
 
@@ -310,6 +324,7 @@ export default function Register() {
                                 onChange={(e) => setFormData({ ...formData, lastNameP: e.target.value })}
                                 placeholder="Beltrán"
                                 error={errors.lastNameP}
+                                maxLength={50}
                                 required
                             />
 
@@ -319,6 +334,7 @@ export default function Register() {
                                 onChange={(e) => setFormData({ ...formData, lastNameM: e.target.value })}
                                 placeholder="Carrasco"
                                 error={errors.lastNameM}
+                                maxLength={50}
                                 required
                             />
 
@@ -345,6 +361,7 @@ export default function Register() {
                                 onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                                 placeholder="admin@ejemplo.cl"
                                 error={errors.email}
+                                maxLength={100}
                                 required
                             />
 
@@ -355,6 +372,7 @@ export default function Register() {
                                 onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                                 placeholder="Mínimo 6 caracteres"
                                 error={errors.password}
+                                maxLength={50}
                                 required
                             />
 
@@ -365,6 +383,7 @@ export default function Register() {
                                 onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
                                 placeholder="Repite la contraseña"
                                 error={errors.confirmPassword}
+                                maxLength={50}
                                 required
                             />
                         </div>

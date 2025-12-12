@@ -19,11 +19,14 @@ export async function createPatient({
   previsionType,
   address,
   gender,
-  emergencyPhone,
+  emergencyContact,
   allergies,
   companyId,
   createdBy
 }) {
+  console.log('🟢 patientService - createPatient llamado');
+  console.log('🟢 Parámetros recibidos:', { firstName, lastNameP, lastNameM, rut, phone, email, birthDate, previsionType, address, gender, emergencyContact, allergies, companyId, createdBy });
+
   const data = {
     firstName,
     lastNameP,
@@ -35,12 +38,14 @@ export async function createPatient({
     previsionType,
     address,
     gender,
-    emergencyPhone,
+    emergencyContact,
     allergies,
     companyId,
     createdBy,
     createdAt: Timestamp.now()
   };
+
+  console.log('🟢 Objeto data construido:', data);
 
   const requiredFields = [
     "firstName",
@@ -60,9 +65,14 @@ export async function createPatient({
   // 🚩 Corregido: genera un array de valores de los campos requeridos
   const values = requiredFields.map(key => data[key]);
 
+  console.log('🟢 Valores de campos requeridos:', values);
+
   if (!validateFields(values)) {
+    console.error('❌ Validación falló');
     throw new Error("Complete correctamente todos los campos.");
   }
+
+  console.log('✅ Validación pasada');
 
   // Verificar si ya existe un paciente con el mismo RUT en la misma compañía
   const q = query(
@@ -70,13 +80,22 @@ export async function createPatient({
     where("rut", "==", rut),
     where("companyId", "==", companyId)
   );
+
+  console.log('🟢 Verificando duplicados...');
   const querySnapshot = await getDocs(q);
 
   if (!querySnapshot.empty) {
+    console.error('❌ RUT duplicado');
     throw new Error("Ya existe un paciente registrado con este RUT.");
   }
 
+  console.log('✅ No hay duplicados');
+  console.log('🟢 Guardando en Firestore...');
+
   const docRef = await addDoc(collection(db, "patients"), data);
+
+  console.log('✅ Paciente guardado con ID:', docRef.id);
+
   return { id: docRef.id, ...data };
 }
 
@@ -84,7 +103,7 @@ export async function createPatient({
 /**
  * Obtiene la lista de pacientes filtrados por companyId.
  */
-export async function getPatientsByCompany(companyId) {
+export async function getPatientsByCompanyId(companyId) {
   const q = query(
     collection(db, "patients"),
     where("companyId", "==", companyId),
@@ -136,7 +155,7 @@ export async function updatePatient(patientId, fields) {
     "address",
     "gender"
     // companyId y createdBy normalmente NO se actualizan en update
-    // emergencyPhone y allergies son opcionales
+    // emergencyContact y allergies son opcionales
   ];
 
   // 🚩 Genera un array de valores de los campos requeridos
